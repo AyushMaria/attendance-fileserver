@@ -1,0 +1,293 @@
+{% extends "stock/_base.html" %}
+{% block title %}Incentives · Stock · Attendance{% endblock %}
+{% block stock %}
+  <div>
+    <div class="topbar"><h1>Incentives</h1><nav class="nav"><a href="{{ url_for('stock.dashboard') }}">← Stock dashboard</a></nav></div>
+    <p class="muted" id="who" style="margin:2px 0 0"></p>
+    <p class="muted" style="font-size:15px;margin:6px 0 0">Franchise incentive schemes for the store teams, set by the owners.</p>
+  </div>
+
+  <div class="schemebar">
+    <div class="pills" id="schemes"></div>
+    <button class="primary" id="newBtn" hidden>+ New scheme</button>
+  </div>
+  <p id="empty" class="muted" hidden>No schemes yet.</p>
+
+  <section id="view" hidden>
+    <div class="card" id="rulesCard">
+      <div class="schemehead">
+        <div><h2 id="sName" style="font-size:20px;margin:0"></h2><p class="muted" id="sMeta" style="margin:4px 0 0"></p></div>
+        <div class="pills" id="ownerBtns" hidden><button id="editBtn">Edit</button><button id="endBtn">End scheme</button><button id="delBtn">Delete</button></div>
+      </div>
+      <div class="grid2" style="margin-top:12px">
+        <div><h3 class="h3">Which watches count</h3><ul class="rules" id="sRules"></ul></div>
+        <div><h3 class="h3">What staff earn</h3><div id="sPay"></div></div>
+      </div>
+      <p class="note" id="sNotes"></p>
+    </div>
+
+    <div class="pills" id="stores"></div>
+    <div class="tiles" id="tiles"></div>
+
+    <div class="card"><h2>Leaderboard</h2><p class="note" style="margin:0 0 8px">Incentive earned so far on eligible watches. Returns take it back.</p><div id="boards"></div></div>
+
+    <div class="grid2">
+      <div class="card"><h2>Eligible watches in stock, by brand</h2><p class="note" style="margin:0 0 8px">Pieces still on the shelf that earn under this scheme.</p><div class="bars" id="brandBars"></div></div>
+      <div class="card"><h2>What each piece earns</h2><p class="note" style="margin:0 0 8px">Eligible stock by the amount a salesperson earns per piece.</p><div class="bars" id="earnBars"></div></div>
+    </div>
+    <div class="card"><h2>Eligible watches to push</h2><p class="note" id="eligNote" style="margin:0 0 8px"></p>
+      <div class="field" style="max-width:320px;margin:0 0 10px"><input id="q" placeholder="Search SKU or brand"></div>
+      <div class="tablewrap"><table id="tElig"></table></div><p class="note"><span id="eligMore"></span> <button class="link" id="moreBtn" type="button" hidden>Show more</button></p></div>
+  </section>
+
+  <section id="editor" class="card" hidden>
+    <h2 id="edTitle">New scheme</h2>
+    <div class="grid2">
+      <div class="field"><label for="fName">Name</label><input id="fName" maxlength="80" placeholder="e.g. Old stock push – December"></div>
+      <div class="grid2 tight">
+        <div class="field"><label for="fKind">Type</label><select id="fKind"><option value="ageing">Ageing (old stock)</option><option value="seasonal">Seasonal</option><option value="custom">Custom</option></select></div>
+        <div class="field"><label for="fStatus">Status</label><select id="fStatus"><option value="active">Active – staff can see it</option><option value="draft">Draft – only you</option><option value="ended">Ended</option></select></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="grid2 tight">
+        <div class="field"><label for="fStart">Starts</label><input id="fStart" type="date"></div>
+        <div class="field"><label for="fEnd">Ends</label><input id="fEnd" type="date"></div>
+      </div>
+      <div class="field"><label>Stores</label><div class="checks" id="fStores"></div></div>
+    </div>
+
+    <h3 class="h3">Which watches count</h3>
+    <div class="checks" style="margin-bottom:10px">
+      <label class="chk"><input type="radio" name="fWatches" value="all" checked> Every watch sold</label>
+      <label class="chk"><input type="radio" name="fWatches" value="filtered"> Only watches that match the rules below</label>
+    </div>
+    <div id="fFilters" class="subbox" hidden>
+      <p class="note" style="margin:0 0 10px">A watch must match every rule you fill in. Leave a rule empty to ignore it.</p>
+      <div class="field" style="max-width:320px"><label for="fDays">On the shelf for at least (days)</label><input id="fDays" type="number" min="1" placeholder="e.g. 180"></div>
+      <p class="note" id="fDaysNote" style="margin:-8px 0 12px">The list of qualifying watches is frozen when you save. Sales from the start date count for watches on that list.</p>
+      <div class="field"><label>Brands</label><div class="checks" id="fBrands"></div></div>
+      <div class="field"><label>Titan's rating</label><div class="checks" id="fTitan"></div></div>
+      <div class="field"><label for="fSkus">Specific SKUs (one per line or comma separated)</label><textarea id="fSkus" rows="3" placeholder="e.g. 90110NL02, TH1791915"></textarea></div>
+    </div>
+
+    <h3 class="h3">What staff earn</h3>
+    <div class="checks" style="margin-bottom:10px">
+      <label class="chk"><input type="radio" name="fMode" value="slab" checked> Rupees per watch by MRP bracket</label>
+      <label class="chk"><input type="radio" name="fMode" value="percent"> % of net sale</label>
+      <label class="chk"><input type="radio" name="fMode" value="flat"> Same rupees for every watch</label>
+    </div>
+    <div id="fSlabBox" class="subbox">
+      <table class="slabs"><thead><tr><th>MRP from (₹)</th><th>Earns per watch (₹)</th><th></th></tr></thead><tbody id="fSlabs"></tbody></table>
+      <button class="link" id="addSlab" type="button">+ Add bracket</button>
+    </div>
+    <div id="fPctBox" class="subbox field" hidden style="max-width:320px"><label for="fPct">% of net sale</label><input id="fPct" type="number" min="0" max="100" step="0.1"></div>
+    <div id="fFlatBox" class="subbox field" hidden style="max-width:320px"><label for="fFlat">Rupees per watch</label><input id="fFlat" type="number" min="0"></div>
+    <div class="field" style="max-width:320px;margin-top:12px"><label for="fBonus">Top seller bonus per store (₹, 0 for none)</label><input id="fBonus" type="number" min="0" value="0"></div>
+    <div class="field"><label for="fNotes">Notes for staff (optional)</label><textarea id="fNotes" rows="2" maxlength="600"></textarea></div>
+    <label class="chk" id="fRefreshWrap" hidden><input type="checkbox" id="fRefresh"> Refresh the frozen old-stock list from today's stock</label>
+    <p class="err" id="fErr"></p>
+    <div class="pills"><button class="primary" id="saveBtn" type="button">Save scheme</button><button id="cancelBtn" type="button">Cancel</button></div>
+  </section>
+
+  {% if stk.is_owner %}
+  <details class="card" id="copyWrap"><summary>Bring schemes over from the old stock site</summary>
+    <p class="note">Copies every scheme saved on titan-stock-health.vercel.app into the portal, replacing the schemes here. Type the old site's <b>owner</b> code; it's used once to fetch the schemes and isn't kept.</p>
+    <div class="field" style="max-width:320px;margin:10px 0"><input id="oldCode" type="password" autocomplete="off" placeholder="Old site owner code"></div>
+    <div class="pills"><button class="primary" id="copyBtn" type="button">Copy schemes</button></div>
+    <p class="note" id="copyMsg"></p>
+  </details>
+  {% endif %}
+{% endblock %}
+{% block stock_scripts %}
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr=v=>{const a=Math.abs(v),sg=v<0?'-':'';if(a>=1e7)return sg+'₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return sg+'₹'+(a/1e5).toFixed(1)+' L';return sg+'₹'+Math.round(a).toLocaleString('en-IN');};
+const rs=v=>'₹'+Math.round(v).toLocaleString('en-IN');
+const num=v=>Math.round(v).toLocaleString('en-IN');
+const title=s=>String(s||'').toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
+const day=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'';
+const KIND={ageing:'Ageing',seasonal:'Seasonal',custom:'Custom'};
+const STAT={active:'Active',draft:'Draft',ended:'Ended'};
+let D=null, cur=null, storeView='all', limit=30, editing=null;
+const owner=()=>D?.me?.role==='owner';
+
+
+async function load(keep){
+  let res;try{res=await api('{{ url_for('stock.api_incentives') }}');}catch{res=null;}
+  if(!res||!res.ok){$('#empty').hidden=false;$('#empty').textContent='Could not load the schemes. Please refresh the page.';return;}
+  D=await res.json();
+  $('#who').textContent=D.me.role==='admin'?'View only.':'';
+  $('#newBtn').hidden=!owner();
+  const order={active:0,draft:1,ended:2};
+  D.schemes.sort((a,b)=>order[a.status]-order[b.status]||b.start.localeCompare(a.start));
+  if(!keep||!D.schemes.some(s=>s.id===cur))cur=D.schemes[0]?.id||null;
+  drawList();
+}
+
+function drawList(){
+  $('#schemes').innerHTML=D.schemes.map(s=>`<button data-id="${esc(s.id)}" aria-pressed="${s.id===cur}">${esc(s.name)} <span class="tag ${s.status}">${STAT[s.status]}</span></button>`).join('');
+  document.querySelectorAll('#schemes button').forEach(b=>b.onclick=()=>{cur=b.dataset.id;storeView='all';limit=30;$('#q').value='';drawList();});
+  $('#empty').hidden=D.schemes.length>0;
+  $('#view').hidden=!cur||!$('#editor').hidden;
+  if(cur)drawScheme(D.schemes.find(s=>s.id===cur));
+}
+
+function rulesText(s){
+  const r=s.rules,out=[];
+  if(r.watches==='all'){out.push('Every watch sold in the period (fragrances, clocks, accessories and gift items don\'t count).');return out;}
+  if(r.min_days)out.push(`Watches that had been on the shelf <b>${num(r.min_days)}+ days</b>`+(s.snapshot?` on ${day(s.snapshot.taken_at.slice(0,10))}, when the list was frozen.`:'.'));
+  if(r.brands.length)out.push('Brands: <b>'+r.brands.map(esc).join(', ')+'</b>');
+  if(r.titan.length)out.push('Titan rating: <b>'+r.titan.map(esc).join(' or ')+'</b>');
+  if(r.skus.length)out.push(`<b>${num(r.skus.length)} specific SKU${r.skus.length>1?'s':''}</b>: `+r.skus.slice(0,8).map(esc).join(', ')+(r.skus.length>8?'…':''));
+  return out;
+}
+function payHtml(p){
+  let h='';
+  if(p.mode==='slab'){
+    const sl=p.slabs;
+    h='<table class="mini"><thead><tr><th>Watch MRP</th><th class="n">Earns</th></tr></thead><tbody>'+sl.map((x,i)=>{
+      const nx=sl[i+1];const lab=nx?(x.from?`${rs(x.from)} – ${rs(nx.from-1)}`:`Below ${rs(nx.from)}`):`${rs(x.from)} and above`;
+      return `<tr><td>${lab}</td><td class="n"><b>${rs(x.amount)}</b> per watch</td></tr>`;}).join('')+'</tbody></table>';
+  } else if(p.mode==='percent') h=`<p style="margin:0"><b>${p.percent}%</b> of the net sale on each eligible watch.</p>`;
+  else h=`<p style="margin:0"><b>${rs(p.flat)}</b> for every eligible watch.</p>`;
+  if(p.top_bonus)h+=`<p style="margin:8px 0 0">🏆 Plus <b>${rs(p.top_bonus)}</b> for the top seller in each store (highest eligible sales).</p>`;
+  return h;
+}
+const bars=(el,rows,fmt,cls)=>{const mx=Math.max(...rows.map(r=>r.v),1);
+  el.innerHTML=rows.length?rows.map(r=>`<div class="row"><div class="lab" title="${esc(r.l)}">${esc(r.l)}</div><div class="track"><div class="fill ${r.c||cls||''}" style="width:${Math.max(1,r.v*100/mx)}%"></div></div><div class="val">${fmt(r)}</div></div>`).join(''):'<p class="muted">Nothing here.</p>';};
+
+function drawScheme(s){
+  if(!s)return;
+  const R=s.results;
+  $('#sName').textContent=s.name;
+  const storeNames=D.stores.filter(x=>s.stores.includes(x.id)).map(x=>x.name);
+  $('#sMeta').innerHTML=`<span class="tag ${s.status}">${STAT[s.status]}</span> ${KIND[s.kind]||''} · ${day(s.start)} – ${day(s.end)} · ${storeNames.map(esc).join(', ')}`;
+  $('#sRules').innerHTML=rulesText(s).map(t=>`<li>${t}</li>`).join('');
+  $('#sPay').innerHTML=payHtml(s.payout);
+  $('#sNotes').textContent=s.notes||'';
+  $('#ownerBtns').hidden=!owner();
+  $('#endBtn').hidden=s.status==='ended';
+
+  const multi=R.stores.length>1;
+  $('#stores').innerHTML=multi?[['all','All stores'],...R.stores.map(x=>[x.name,x.name])].map(([id,l])=>`<button data-id="${esc(id)}" aria-pressed="${id===storeView}">${esc(l)}</button>`).join(''):'';
+  document.querySelectorAll('#stores button').forEach(b=>b.onclick=()=>{storeView=b.dataset.id;drawScheme(s);});
+  const ST=R.stores.filter(x=>storeView==='all'||x.name===storeView);
+  const EL=R.eligible_stock.filter(x=>storeView==='all'||x.store===storeView);
+  const T=ST.reduce((a,x)=>({pcs:a.pcs+x.totals.pcs,net:a.net+x.totals.net,payout:a.payout+x.totals.payout}),{pcs:0,net:0,payout:0});
+  const sp=EL.reduce((a,x)=>a+x.qty,0),sv=EL.reduce((a,x)=>a+x.value,0);
+  const tile=(l,b,sub,c='')=>`<div class="card tile ${c}"><div class="lab">${l}</div><div class="big">${b}</div><div class="sub">${sub}</div></div>`;
+  $('#tiles').innerHTML=tile('Eligible watches sold',num(T.pcs),inr(T.net)+' sales')+tile('Incentive earned',inr(T.payout),T.net?((T.payout*100/T.net).toFixed(2)+'% of eligible sales'):'—','ok')+
+    tile('Eligible stock on shelf',num(sp)+' pcs',inr(sv)+' at MRP','warn')+tile('Days left',s.status==='ended'?'Ended':Math.max(0,Math.ceil((new Date(s.end+'T23:59:59')-Date.now())/864e5)),`${day(s.start)} – ${day(s.end)}`);
+
+  $('#boards').innerHTML=ST.map(st=>{
+    const L=st.leaderboard, mx=Math.max(...L.map(c=>c.total),1);
+    const medal=i=>['🥇','🥈','🥉'][i]||`${i+1}.`;
+    return `<div class="board">${multi&&storeView==='all'?`<h3 class="h3">${esc(st.name)} · ${inr(st.totals.payout)}</h3>`:''}`+
+      (L.length?L.map((c,i)=>`<div class="lb"><div class="lbn">${medal(i)} <b>${esc(title(c.cro))}</b>${c.bonus?' <span class="tag active">Top seller</span>':''}<div class="muted">${num(c.pcs)} watches · ${inr(c.net)}</div></div><div class="track"><div class="fill" style="width:${Math.max(1,c.total*100/mx)}%"></div></div><div class="val"><b>${rs(c.total)}</b>${c.bonus?`<div class="muted">incl. ${rs(c.bonus)} bonus</div>`:''}</div></div>`).join('')
+        :'<p class="muted">No eligible sales yet in this period'+(s.rules.min_days?'. Sales from the start date of watches on the frozen list will show here.':'.')+'</p>')+'</div>';
+  }).join('');
+
+  const byBrand={};EL.forEach(x=>{const b=byBrand[x.brand]||(byBrand[x.brand]={l:x.brand,v:0,val:0});b.v+=x.qty;b.val+=x.value;});
+  bars($('#brandBars'),Object.values(byBrand).sort((a,b)=>b.val-a.val).slice(0,12).map(b=>({...b,v:b.val})),r=>`${inr(r.val)} · ${num(byBrand[r.l].v)} pcs`);
+  const byEarn={};EL.forEach(x=>{const k=Math.round(x.earn);const b=byEarn[k]||(byEarn[k]={k,v:0,val:0});b.v+=x.qty;b.val+=x.value;});
+  bars($('#earnBars'),Object.values(byEarn).sort((a,b)=>b.k-a.k).map(b=>({l:(s.payout.mode==='percent'?'≈ ':'')+rs(b.k)+' each',v:b.v,val:b.val})),r=>`${num(r.v)} pcs · ${inr(r.val)}`,'dim');
+  drawElig(s,EL);
+}
+function drawElig(s,EL){
+  const q=$('#q').value.trim().toUpperCase();
+  const rows=EL.filter(x=>!q||x.sku.toUpperCase().includes(q)||String(x.brand).toUpperCase().includes(q)||String(x.desc).toUpperCase().includes(q));
+  const show=rows.slice(0,limit);
+  const multi=s.results.stores.length>1&&storeView==='all';
+  $('#eligNote').textContent=s.payout.mode==='percent'?'Earnings shown at MRP; the actual amount depends on the selling price.':'Sorted by what a salesperson earns per piece.';
+  $('#tElig').innerHTML='<thead><tr><th>SKU</th><th>Brand</th>'+(multi?'<th>Store</th>':'')+'<th class="n">Days on shelf</th><th class="n">Pcs</th><th class="n">MRP</th><th class="n">Earns / pc</th></tr></thead><tbody>'+
+    (show.map(x=>`<tr><td>${esc(x.sku)}<div class="muted">${esc(x.desc)}</div></td><td>${esc(x.brand)}</td>${multi?`<td>${esc(x.store)}</td>`:''}<td class="n">${x.shelf_age==null?'—':num(x.shelf_age)}</td><td class="n">${num(x.qty)}</td><td class="n">${rs(x.mrp)}</td><td class="n"><b>${rs(x.earn)}</b></td></tr>`).join('')||`<tr><td colspan="7" class="muted">No eligible watches in stock${q?' match the search':''}.</td></tr>`)+'</tbody>';
+  $('#eligMore').textContent=rows.length>show.length?`Showing ${show.length} of ${num(rows.length)}.`:'';
+  $('#moreBtn').hidden=rows.length<=show.length;
+}
+$('#moreBtn').onclick=()=>{limit+=50;$('#q').oninput(true);};
+$('#q').oninput=(more)=>{if(more!==true)limit=30;const s=D.schemes.find(x=>x.id===cur);if(s)drawElig(s,s.results.eligible_stock.filter(x=>storeView==='all'||x.store===storeView));};
+
+// ---- Owner: scheme editor ----
+const slabRow=(f='',a='')=>`<tr><td><input type="number" min="0" class="sf" value="${esc(f)}"></td><td><input type="number" min="0" class="sa" value="${esc(a)}"></td><td><button class="link rm" type="button">Remove</button></td></tr>`;
+function bindSlabs(){document.querySelectorAll('#fSlabs .rm').forEach(b=>b.onclick=()=>{b.closest('tr').remove();});}
+$('#addSlab').onclick=()=>{$('#fSlabs').insertAdjacentHTML('beforeend',slabRow());bindSlabs();};
+const radio=(n)=>document.querySelector(`input[name=${n}]:checked`).value;
+const setRadio=(n,v)=>{const el=document.querySelector(`input[name=${n}][value="${v}"]`);if(el)el.checked=true;};
+function syncEditor(){
+  $('#fFilters').hidden=radio('fWatches')!=='filtered';
+  const m=radio('fMode');$('#fSlabBox').hidden=m!=='slab';$('#fPctBox').hidden=m!=='percent';$('#fFlatBox').hidden=m!=='flat';
+  $('#fDaysNote').hidden=!$('#fDays').value;
+}
+document.querySelectorAll('input[name=fWatches],input[name=fMode]').forEach(r=>r.onchange=syncEditor);
+$('#fDays').oninput=syncEditor;
+const checks=(el,items,picked,name)=>{el.innerHTML=items.map(v=>`<label class="chk"><input type="checkbox" name="${name}" value="${esc(v)}" ${picked.includes(v)?'checked':''}> ${esc(v)}</label>`).join('')||'<span class="muted">No options yet.</span>';};
+const picked=n=>[...document.querySelectorAll(`input[name=${n}]:checked`)].map(i=>i.value);
+
+function openEditor(s){
+  editing=s||null;
+  const today=new Date(Date.now()+330*6e4).toISOString().slice(0,10);
+  const x=s||{name:'',kind:'ageing',status:'active',stores:D.stores.map(t=>t.id).filter(id=>id!=='fastrack'),start:today,end:today,
+    rules:{watches:'filtered',min_days:180,brands:[],skus:[],titan:[]},payout:{mode:'slab',slabs:[{from:0,amount:100},{from:10000,amount:200},{from:20000,amount:400}],percent:2,flat:100,top_bonus:500},notes:''};
+  $('#edTitle').textContent=s?'Edit scheme':'New scheme';
+  $('#fName').value=x.name;$('#fKind').value=x.kind;$('#fStatus').value=x.status;$('#fStart').value=x.start;$('#fEnd').value=x.end;
+  checks($('#fStores'),D.stores.map(t=>t.name),D.stores.filter(t=>x.stores.includes(t.id)).map(t=>t.name),'fStoreChk');
+  setRadio('fWatches',x.rules.watches);$('#fDays').value=x.rules.min_days||'';
+  checks($('#fBrands'),D.options.brands,x.rules.brands,'fBrandChk');
+  checks($('#fTitan'),D.options.titan,x.rules.titan,'fTitanChk');
+  $('#fSkus').value=(x.rules.skus||[]).join('\n');
+  setRadio('fMode',x.payout.mode);
+  $('#fSlabs').innerHTML=(x.payout.slabs.length?x.payout.slabs:[{from:0,amount:0}]).map(r=>slabRow(r.from,r.amount)).join('');bindSlabs();
+  $('#fPct').value=x.payout.percent||'';$('#fFlat').value=x.payout.flat||'';$('#fBonus').value=x.payout.top_bonus||0;$('#fNotes').value=x.notes||'';
+  $('#fRefreshWrap').hidden=!(s&&s.rules.min_days);$('#fRefresh').checked=false;
+  $('#fErr').textContent='';syncEditor();
+  $('#view').hidden=true;$('#editor').hidden=false;$('#schemes').closest('.schemebar').hidden=true;window.scrollTo(0,0);
+}
+function closeEditor(){$('#editor').hidden=true;$('#schemes').closest('.schemebar').hidden=false;drawList();}
+$('#newBtn').onclick=()=>openEditor(null);
+$('#cancelBtn').onclick=closeEditor;
+$('#editBtn').onclick=()=>openEditor(D.schemes.find(s=>s.id===cur));
+
+async function post(body){
+  const r=await api('{{ url_for('stock.api_save_scheme') }}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  let j={};try{j=await r.json();}catch{}
+  return r.ok?j:{error:j.error||'Could not save. Please try again.'};
+}
+$('#saveBtn').onclick=async()=>{
+  const names=picked('fStoreChk');
+  const scheme={id:editing?.id,name:$('#fName').value,kind:$('#fKind').value,status:$('#fStatus').value,start:$('#fStart').value,end:$('#fEnd').value,
+    stores:D.stores.filter(t=>names.includes(t.name)).map(t=>t.id),
+    rules:{watches:radio('fWatches'),min_days:$('#fDays').value,brands:picked('fBrandChk'),titan:picked('fTitanChk'),skus:$('#fSkus').value},
+    payout:{mode:radio('fMode'),slabs:[...document.querySelectorAll('#fSlabs tr')].map(tr=>({from:tr.querySelector('.sf').value,amount:tr.querySelector('.sa').value})).filter(x=>x.from!==''&&x.amount!==''),
+      percent:$('#fPct').value,flat:$('#fFlat').value,top_bonus:$('#fBonus').value},notes:$('#fNotes').value};
+  const b=$('#saveBtn');b.disabled=true;b.textContent='Saving…';
+  const j=await post({action:'save',scheme,refresh_snapshot:$('#fRefresh').checked});
+  b.disabled=false;b.textContent='Save scheme';
+  if(j.error){$('#fErr').textContent=j.error;return;}
+  cur=j.scheme.id;$('#editor').hidden=true;$('#schemes').closest('.schemebar').hidden=false;await load(true);
+};
+$('#endBtn').onclick=async()=>{const s=D.schemes.find(x=>x.id===cur);if(!s)return;
+  const today=new Date(Date.now()+330*6e4).toISOString().slice(0,10);
+  const end=s.end>today?(today<s.start?s.start:today):s.end;
+  const j=await post({action:'save',scheme:{...s,status:'ended',end}});if(j.error)alert(j.error);else load(true);};
+$('#delBtn').onclick=async()=>{const s=D.schemes.find(x=>x.id===cur);if(!s)return;
+  if(!confirm(`Delete "${s.name}"? This can't be undone.`))return;
+  const j=await post({action:'delete',id:s.id});if(j.error)alert(j.error);else load();};
+
+load();
+const cb=$('#copyBtn');
+if(cb)cb.onclick=async()=>{
+  const code=$('#oldCode').value.trim();if(!code){$('#copyMsg').textContent='Type the old site\'s owner code.';return;}
+  if(D&&D.schemes.length&&!confirm('Replace the schemes here with the ones from the old site?'))return;
+  cb.disabled=true;$('#copyMsg').textContent='Copying…';
+  try{
+    const r=await api('{{ url_for('stock.api_copy_schemes') }}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok&&j.ok){$('#oldCode').value='';$('#copyMsg').textContent=`Copied ${j.copied} scheme${j.copied===1?'':'s'}${j.names&&j.names.length?': '+j.names.join(', '):''}.`;await load();}
+    else $('#copyMsg').textContent=j.error||'Could not copy. Please try again.';
+  }catch{$('#copyMsg').textContent='No connection, please try again.';}
+  cb.disabled=false;
+};
+</script>
+{% endblock %}

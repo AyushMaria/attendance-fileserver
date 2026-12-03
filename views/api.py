@@ -175,3 +175,19 @@ def health():
     conn = db.get_db()
     conn.execute("SELECT 1").fetchone()
     return jsonify({"ok": True})
+
+
+@bp.post("/api/import")
+def stock_email_import():
+    """Titan stock reports emailed from the stores' Titan mailboxes, posted here
+    by the Google Apps Script in the owner's Gmail with the import key."""
+    from stock import service as stock_svc
+    conn = db.get_db()
+    if not stock_svc.import_key_ok(conn, request.headers.get("x-import-key", "")):
+        return jsonify({"error": "Not allowed."}), 403
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"error": "Could not read the request."}), 400
+    result, status = stock_svc.email_import(conn, body)
+    conn.commit()
+    return jsonify(result), status

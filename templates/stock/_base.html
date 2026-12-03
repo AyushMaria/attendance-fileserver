@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{# Shared frame for the Stock pages: scoped styles, the CSRF token for changes, and api(). #}
+{% block head %}
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='stock/stock.css') }}">
+{% endblock %}
+{% block body %}
+<div class="stk">
+{% block stock %}{% endblock %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CSRF=document.querySelector('meta[name=csrf-token]').content;
+// Same-origin request with the session; a signed-out session sends people back to sign in.
+async function api(url,opts={}){
+  const res=await fetch(url,{...opts,credentials:'same-origin',headers:{...(opts.headers||{}),'X-CSRFToken':CSRF}});
+  if(res.redirected||!(res.headers.get('content-type')||'').includes('json')){if(res.status!==413){location.reload();}}
+  return res;
+}
+</script>
+{% block stock_scripts %}{% endblock %}
+{% endblock %}
