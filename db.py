@@ -195,6 +195,21 @@ CREATE TABLE IF NOT EXISTS leave_tally (
     PRIMARY KEY (store, user_id, year_start)
 );
 
+-- Titan stock health: the latest report of each kind for each Titan store
+-- (store = nirala / mall / fastrack, kind = stock / buffer / sales), as JSON
+CREATE TABLE IF NOT EXISTS stock_reports (
+    store TEXT NOT NULL,
+    kind  TEXT NOT NULL,
+    doc   TEXT NOT NULL,
+    PRIMARY KEY (store, kind)
+);
+
+-- Titan stock health: incentive schemes, the email-import log and key
+CREATE TABLE IF NOT EXISTS stock_kv (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_punches_day ON punches(store, day, user_id);
 CREATE INDEX IF NOT EXISTS idx_leaves_emp  ON leaves(store, user_id, start_date);
 CREATE INDEX IF NOT EXISTS idx_leaves_stat ON leaves(status);

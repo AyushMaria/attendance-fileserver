@@ -1,0 +1,80 @@
+/* Titan stock health, scoped under .stk so it can't clash with the portal's own styles.
+   Moved from titan-stock-health/public/style.css. */
+.stk{--bg:#f6f7f9;--panel:#fff;--fg:#16191f;--muted:#5c6470;--line:#e3e6ec;--accent:#1f3a5f;--bad:#b4322a;--warn:#b2740f;--ok:#1d6b35;--bar:#2c4d78;--bar2:#b9c6d8;--r:12px;display:flex;flex-direction:column;gap:18px}
+.stk [hidden]{display:none!important}
+.stk h2{font-size:16px;font-weight:600;margin:0 0 8px}
+.stk .muted{color:var(--muted);font-size:13px}
+.stk .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.stk .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.stk .tile .lab{font-size:13px;color:var(--muted)}
+.stk .tile .big{font-size:26px;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.stk .tile .sub{font-size:13px;color:var(--muted)}
+.stk .tile.bad .big{color:var(--bad)}
+.stk .tile.warn .big{color:var(--warn)}
+.stk .tile.ok .big{color:var(--ok)}
+.stk .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.stk .pills{display:flex;flex-wrap:wrap;gap:8px}
+.stk .pills button{font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+.stk .pills button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.stk .bars .row{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.stk .bars .lab{text-align:right;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stk .bars .track{height:18px;border-radius:4px;overflow:hidden}
+.stk .bars .fill{height:100%;background:var(--bar);border-radius:4px;min-width:2px}
+.stk .bars .fill.hot{background:var(--bad)}
+.stk .bars .fill.dim{background:var(--bar2)}
+.stk .bars .val{font-variant-numeric:tabular-nums;white-space:nowrap}
+.stk .tablewrap{overflow-x:auto}
+.stk table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.stk th{text-align:left;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line);padding:6px 8px;white-space:nowrap}
+.stk td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
+.stk td.n,.stk th.n{text-align:right;white-space:nowrap}
+.stk .pill{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:12px;white-space:nowrap}
+.stk .note{font-size:13px;color:var(--muted);margin:6px 0 0}
+.stk input,.stk select{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);width:100%}
+.stk button.primary{font:inherit;font-weight:600;padding:11px 18px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+.stk button.primary:disabled{opacity:.5;cursor:default}
+.stk button.link{font:inherit;font-size:13px;background:none;border:0;color:var(--accent);cursor:pointer;padding:0;text-decoration:underline}
+.stk label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+.stk .field{margin:0 0 14px}
+.stk .err{color:var(--bad);font-size:14px}
+.stk .okmsg{color:var(--ok);font-size:14px}
+.stk .slot{border:1px dashed var(--line);border-radius:10px;padding:12px;margin:0 0 12px}
+.stk .slot .t{font-weight:600}
+.stk .slot .s{font-size:13px;color:var(--muted);margin:2px 0 8px}
+.stk .slot .res{font-size:13px;margin-top:8px}
+.stk details summary{cursor:pointer;font-size:13px;color:var(--muted)}
+.stk details ul{font-size:13px;color:var(--muted);padding-left:18px}
+.stk .topbar{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.stk .nav{display:flex;gap:14px;font-size:14px}
+.stk .nav a{color:var(--accent);text-decoration:none;font-weight:600}
+.stk .schemebar{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.stk .schemehead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.stk .h3{font-size:14px;font-weight:600;margin:4px 0 8px}
+.stk ul.rules{margin:0;padding-left:18px;font-size:14px;line-height:1.6}
+.stk .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--line);vertical-align:1px}
+.stk .tag.active{color:var(--ok);border-color:var(--ok)}
+.stk .tag.draft{color:var(--warn);border-color:var(--warn)}
+.stk .tag.ended{color:var(--muted)}
+.stk .pills button[aria-pressed=true] .tag{color:inherit;border-color:currentColor}
+.stk .checks{display:flex;flex-wrap:wrap;gap:6px 14px}
+.stk label.chk{display:inline-flex;align-items:center;gap:6px;color:var(--fg);font-size:14px;margin:0;cursor:pointer}
+.stk label.chk input{width:auto;margin:0}
+.stk .subbox{border-left:3px solid var(--line);padding:4px 0 4px 14px;margin:0 0 12px}
+.stk textarea{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);width:100%;resize:vertical}
+.stk .grid2.tight{gap:10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.stk table.slabs{width:auto;margin-bottom:6px}
+.stk table.slabs td{border:0;padding:3px 6px 3px 0}
+.stk table.slabs input{width:140px;padding:7px 10px}
+.stk table.mini td,.stk table.mini th{padding:5px 8px}
+.stk .board+.board{margin-top:16px}
+.stk .lb{display:grid;grid-template-columns:minmax(140px,36%) 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.stk .lb:last-child{border-bottom:0}
+.stk .lb .track{height:14px;border-radius:4px;overflow:hidden}
+.stk .lb .fill{height:100%;background:var(--ok);border-radius:4px;min-width:2px}
+.stk .lb .val{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stk .lb .muted{font-size:12px}
+@media (max-width:560px){.stk .lb{grid-template-columns:1fr auto}.stk .lb .track{grid-column:1/-1;order:3}}
+.stk #view{display:flex;flex-direction:column;gap:18px}
+.stk .topbar h1{margin:0}
+.stk code.key{font-size:14px;background:#f1f3f6;border:1px solid var(--line);border-radius:8px;padding:6px 10px;display:inline-block;word-break:break-all;user-select:all}
+.stk ol.steps{font-size:13px;color:var(--muted);padding-left:18px;margin:8px 0 0}

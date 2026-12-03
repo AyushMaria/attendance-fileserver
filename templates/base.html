@@ -23,6 +23,9 @@
     {% if me.role in ('owner', 'manager', 'admin') %}
       <a href="{{ url_for('admin.staff') }}" class="{{ 'on' if ep == 'admin.staff' }}">Weekly offs</a>
     {% endif %}
+    {% if stock_visible() %}
+      <a href="{{ url_for('stock.dashboard') }}" class="{{ 'on' if ep.startswith('stock.') }}">Stock</a>
+    {% endif %}
     {% if me.role == 'owner' %}
       <a href="{{ url_for('admin.stores') }}" class="{{ 'on' if ep == 'admin.stores' }}">Stores</a>
       <a href="{{ url_for('admin.users') }}" class="{{ 'on' if ep.startswith('admin.') and 'user' in ep }}">Accounts</a>

@@ -1,0 +1,38 @@
+"""What a saved report keeps, shared by the upload page and the Gmail import.
+A port of lib/reports.js from titan-stock-health."""
+
+import hashlib
+import json
+import math
+
+from .jsnum import js_str, tidy
+
+MAX_ROWS = 50000
+KEEP = {
+    "stock": ["sku", "desc", "brand", "qty", "ucp", "value"],
+    "buffer": ["sku", "site", "transit", "shelf_age", "status", "best_buy", "pmr", "sale_rate"],
+    "sales": ["sku", "date", "type", "brand", "brand_code", "cro", "qty", "mrp", "net"],
+}
+
+
+def pick(r, ks):
+    o = {}
+    for k in ks:
+        v = r.get(k) if isinstance(r, dict) else None
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            o[k] = tidy(v) if math.isfinite(v) else 0
+        elif v is None:
+            o[k] = None
+        else:
+            o[k] = js_str(v)[:120]
+    return o
+
+
+def slim(kind, rows):
+    return [pick(r, KEEP[kind]) for r in rows]
+
+
+def rows_hash(rows):
+    """Same rows in any order give the same hash, so a re-sent report is recognised as unchanged."""
+    lines = sorted(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows)
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()

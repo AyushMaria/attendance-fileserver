@@ -39,7 +39,7 @@ def create_app(overrides=None):
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         WTF_CSRF_TIME_LIMIT=None,          # the token lives as long as the session
-        MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+        MAX_CONTENT_LENGTH=32 * 1024 * 1024,   # Titan sales reports can be large
         BOOTSTRAP_OWNER_USERNAME=os.environ.get("BOOTSTRAP_OWNER_USERNAME", "").strip(),
         BOOTSTRAP_OWNER_PASSWORD=os.environ.get("BOOTSTRAP_OWNER_PASSWORD", ""),
         DEMO_DATA=os.environ.get("DEMO_DATA", "") == "1",
@@ -64,11 +64,13 @@ def create_app(overrides=None):
     from views.main import bp as main_bp
     from views.leave import bp as leave_bp
     from views.admin import bp as admin_bp
+    from views.stock import bp as stock_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(leave_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(stock_bp)
     csrf.exempt(api_bp)                    # the sync key, no cookies
     app.before_request(load_user)
     app.before_request(require_own_password)

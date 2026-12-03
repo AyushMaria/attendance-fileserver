@@ -1,0 +1,175 @@
+{% extends "stock/_base.html" %}
+{% block title %}Stock · Attendance{% endblock %}
+{% block stock %}
+  <div>
+    <div class="topbar"><h1>Titan stock health</h1><nav class="nav">{% if stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}">Upload reports</a>{% endif %}<a href="{{ url_for('stock.incentives_page') }}">Incentives →</a></nav></div>
+    {% if stk.role == 'admin' %}<p class="muted" style="margin:2px 0 0">View only.</p>{% endif %}
+    <p id="lede" class="muted" style="font-size:15px;margin:6px 0 0"></p>
+  </div>
+  <div class="pills" id="stores"></div>
+  <div class="tiles" id="tiles"></div>
+
+  <div class="grid2">
+    <div class="card"><h2>Stock by days on shelf</h2><div class="bars" id="ageBars"></div><p class="note">Age unknown = items missing from Titan's buffer report.</p></div>
+    <div class="card"><h2>Over 6 months, by brand</h2><div class="bars" id="brandBars"></div></div>
+  </div>
+  <div class="card"><h2>Titan's verdict on your stock</h2><div class="bars" id="statusBars"></div><p class="note">EOL = discontinued by Titan. No Consumption = in stock but not selling.</p></div>
+
+  <div class="card"><h2>Move to the other store</h2><p class="note" style="margin:0 0 8px">Over 6 months here, and selling well at the other store.</p><div class="pills" id="trExport" style="margin:0 0 10px"></div><div class="tablewrap"><table id="tTransfer"></table></div><p class="note" id="trMore"></p></div>
+  <div class="card"><h2>Biggest sludge to clear</h2><p class="note" style="margin:0 0 8px">Top 30 items by value that have been on the shelf for over 6 months.</p><div class="tablewrap"><table id="tSludge"></table></div></div>
+  <div class="card"><h2>Watch sales by salesperson</h2><p class="note" id="salesNote" style="margin:0 0 8px"></p><div class="tablewrap"><table id="tSales"></table></div></div>
+
+  <div class="card"><h2>Reports on file</h2><p class="note" style="margin:0 0 8px">{% if stk.can_upload %}Upload on the <a href="{{ url_for('stock.upload_page') }}">Upload reports</a> page. {% endif %}Reports also arrive by email from the stores' Titan mailboxes. Each new report replaces that store's earlier one of the same kind.</p><div class="tablewrap"><table id="tFiles"></table></div>
+    <details id="impWrap" hidden style="margin-top:10px"><summary class="note">Recent email imports</summary><div class="tablewrap"><table id="tImports"></table></div></details>
+    {% if stk.is_owner %}
+    <details id="keyWrap" style="margin-top:10px"><summary class="note">Email import setup</summary>
+      <p class="note" id="keyState"></p>
+      <ol class="steps">
+        <li>Open the "Titan stock health" Apps Script at script.google.com, in the Gmail that receives the reports.</li>
+        <li>Change the line <code>const SITE = ...</code> to <code>const SITE = '{{ request.host_url.rstrip('/') }}';</code></li>
+        <li>Press the button below, then put the key under Project Settings → Script properties as <code>IMPORT_KEY</code>.</li>
+      </ol>
+      <p style="margin:10px 0 0"><button class="link" id="makeKey" type="button">Make a new import key</button></p>
+      <p id="newKey" hidden style="margin:8px 0 0"><code class="key" id="keyText"></code><br><span class="note">Shown only now. Making another key stops this one working.</span></p>
+    </details>
+    {% endif %}</div>
+
+  <details class="card"><summary>How these numbers are worked out</summary>
+    <ul>
+      <li>Stock value is the closing stock report's total at UCP (MRP).</li>
+      <li>Days on shelf come from Titan's buffer report (Shelf Age), matched to the closing stock by SKU. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
+      <li>Pieces the buffer report still shows in transit are counted as new (0 days).</li>
+      <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller in the other store's buffer report.</li>
+      <li>Watch sales leave out fragrance, clocks, packaging and other non-watch lines. Returns reduce the totals.</li>
+      <li>Customer names and phone numbers are never uploaded.</li>
+      <li>Managers see their own stores. Transfer suggestions still compare against the other stores' buffer reports.</li>
+    </ul>
+  </details>
+{% endblock %}
+{% block stock_scripts %}
+<script>
+const KIND={stock:'Closing stock',buffer:'Buffer report',sales:'CRO-wise sales'};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr=v=>{const a=Math.abs(v),sg=v<0?'-':'';if(a>=1e7)return sg+'₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return sg+'₹'+(a/1e5).toFixed(1)+' L';return sg+'₹'+Math.round(a).toLocaleString('en-IN');};
+const num=v=>Math.round(v).toLocaleString('en-IN');
+const pct=(a,b)=>b?Math.round(a*100/b)+'%':'0%';
+const when=iso=>iso?new Date(iso).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):'';
+let D=null, view='all';
+
+async function load(){
+  let res;try{res=await api('{{ url_for('stock.api_data') }}');}catch{res=null;}
+  if(!res||!res.ok){$('#lede').textContent='Could not load the data. Please refresh the page.';return;}
+  D=await res.json();
+  draw();if(D.me?.role==='owner')loadImports();
+}
+const STATUS={saved:'Loaded',unchanged:'Same as before',skipped:'Skipped'};
+async function loadImports(){
+  try{
+    const r=await api('{{ url_for('stock.api_imports') }}');if(!r.ok)return;
+    const J=await r.json();showKeyState(J.has_key);
+    const L=(J.log||[]).slice(0,15);if(!L.length)return;
+    $('#impWrap').hidden=false;
+    table($('#tImports'),[{t:'When'},{t:'File'},{t:'Store'},{t:'Result'}],
+      L.map(e=>[when(e.at),esc(e.filename),esc(e.store||''),`${STATUS[e.status]||esc(e.status)}${e.reason?'<div class="muted">'+esc(e.reason)+'</div>':''}`]),'');
+  }catch{}
+}
+function showKeyState(has){const el=$('#keyState');if(el)el.textContent=has?'An import key is set. Make a new one only if the old one is lost.':'No import key yet, so emailed reports are refused until you make one.';}
+const mk=$('#makeKey');
+if(mk)mk.onclick=async()=>{
+  if(!confirm('Make a new import key? The Apps Script needs the new key afterwards.'))return;
+  const r=await api('{{ url_for('stock.api_import_key') }}',{method:'POST'});
+  if(!r.ok){alert('Could not make a key.');return;}
+  $('#keyText').textContent=(await r.json()).key;$('#newKey').hidden=false;showKeyState(true);
+};
+
+function bars(el,items,opts={}){
+  const max=Math.max(1,...items.map(i=>i.v));
+  el.innerHTML=items.length?items.map(i=>`<div class="row"><div class="lab" title="${esc(i.l)}">${esc(i.l)}</div><div class="track"><div class="fill ${i.c||''}" style="width:${(i.v/max*100).toFixed(1)}%"></div></div><div class="val">${inr(i.v)}${opts.pcs?` · ${num(i.q)} pcs`:''}</div></div>`).join(''):'<p class="muted">No stock reports yet.</p>';
+}
+function group(rows,key){const m=new Map();for(const r of rows){const k=typeof key==='function'?key(r):r[key];const g=m.get(k)||{l:k,v:0,q:0};g.v+=r.value;g.q+=r.qty;m.set(k,g);}return [...m.values()];}
+function table(el,head,rows,empty){
+  el.innerHTML=rows.length?`<thead><tr>${head.map(h=>`<th class="${h.n?'n':''}">${h.t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${head[i].n?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>`:`<tbody><tr><td class="muted">${empty}</td></tr></tbody>`;
+}
+function draw(){
+  const names=[...new Set(D.files.map(f=>f.store))];
+  if(names.length===1)view=names[0];
+  $('#stores').innerHTML=(names.length>1?[['all','All stores']]:[]).concat(names.map(n=>[n,n])).map(([id,l])=>`<button data-id="${esc(id)}" aria-pressed="${id===view}">${esc(l)}</button>`).join('');
+  document.querySelectorAll('#stores button').forEach(b=>b.onclick=()=>{view=b.dataset.id;draw();});
+  const S=D.stock.filter(r=>view==='all'||r.store===view);
+  const sum=(f,k='value')=>S.filter(f).reduce((a,r)=>a+r[k],0);
+  const tot=sum(()=>true),o90=sum(r=>r.shelf_age>90),o180=sum(r=>r.shelf_age>180),o365=sum(r=>r.shelf_age>365);
+  const bb=sum(r=>r.best_buy!=='NORMAL'),bbq=sum(r=>r.best_buy!=='NORMAL','qty'),tr=sum(r=>r.transfer),trq=sum(r=>r.transfer,'qty');
+  $('#lede').textContent=tot?`${inr(o180)} of ${inr(tot)} stock (${pct(o180,tot)}) has been on the shelf for more than 6 months.`:'No closing stock report uploaded for this view yet.';
+  const tile=(lab,big,sub,cls='')=>`<div class="card tile ${cls}"><div class="lab">${lab}</div><div class="big">${big}</div><div class="sub">${sub}</div></div>`;
+  $('#tiles').innerHTML=tile('Total stock',inr(tot),num(sum(()=>true,'qty'))+' pcs')+
+    tile('Over 3 months',inr(o90),pct(o90,tot)+' of stock','warn')+
+    tile('Over 6 months (non-moving)',inr(o180),pct(o180,tot)+' of stock','bad')+
+    tile('Over 12 months (sludge)',inr(o365),pct(o365,tot)+' of stock','bad')+
+    tile('Titan-approved discount (Best Buy)',inr(bb),num(bbq)+' pcs','ok')+
+    tile('Transfer between stores',inr(tr),num(trq)+' pcs');
+  const order=['0–3 M','3–6 M','6–12 M','12+ M','Age unknown'];
+  bars($('#ageBars'),group(S,'bucket').sort((a,b)=>order.indexOf(a.l)-order.indexOf(b.l)).map(g=>({...g,c:g.l==='12+ M'||g.l==='6–12 M'?'hot':g.l==='Age unknown'?'dim':''})),{pcs:true});
+  bars($('#brandBars'),group(S.filter(r=>r.shelf_age>180),r=>r.brand||'Other').sort((a,b)=>b.v-a.v).slice(0,10));
+  bars($('#statusBars'),group(S,'status').sort((a,b)=>b.v-a.v),{pcs:true});
+  const TA=S.filter(r=>r.transfer).sort((a,b)=>b.value-a.value), T=TA.slice(0,40);
+  $('#trMore').textContent=TA.length>T.length?`Showing the top ${T.length} of ${TA.length} items. The Excel export has all of them.`:'';
+  const dirs=[...new Set(TA.map(r=>r.store+'|'+r.to_store))];
+  $('#trExport').innerHTML=dirs.map(d=>{const [f,t]=d.split('|');const q=TA.filter(r=>r.store===f&&r.to_store===t).reduce((a,r)=>a+r.qty,0);
+    return `<button type="button" data-from="${esc(f)}" data-to="${esc(t)}">⬇ Excel: ${esc(f)} → ${esc(t)} (${num(q)} pcs)</button>`;}).join('');
+  document.querySelectorAll('#trExport button').forEach(b=>b.onclick=()=>exportTransfer(b.dataset.from,b.dataset.to,b));
+  table($('#tTransfer'),[{t:'Item'},{t:'From'},{t:'To'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'At the other store'}],
+    T.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),esc(r.to_store),num(r.shelf_age),num(r.qty),inr(r.value),esc(r.other_store_status)]),'Nothing to move right now. This needs both stores\' buffer reports.');
+  const sl=S.filter(r=>r.shelf_age>180).sort((a,b)=>b.value-a.value).slice(0,30);
+  table($('#tSludge'),[{t:'Item'},{t:'Store'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'Titan says'}],
+    sl.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),num(r.shelf_age),num(r.qty),inr(r.value),`${esc(r.status)}${r.best_buy!=='NORMAL'?' <span class="pill">'+esc(r.best_buy)+'</span>':''}`]),'No stock over 6 months.');
+  const W=D.sales.filter(r=>r.category==='Watch'&&(view==='all'||r.store===view));
+  const dates=W.map(r=>r.date).filter(Boolean).sort();
+  $('#salesNote').textContent=W.length?`From ${dates[0]} to ${dates[dates.length-1]}.`:'';
+  const m=new Map();for(const r of W){const k=r.store+'|'+r.cro;const g=m.get(k)||{store:r.store,cro:r.cro,q:0,n:0};g.q+=r.qty;g.n+=r.net;m.set(k,g);}
+  const rows=[...m.values()].sort((a,b)=>b.n-a.n);
+  table($('#tSales'),[{t:'Salesperson'},{t:'Store'},{t:'Pcs',n:1},{t:'Net sales',n:1},{t:'Avg per pc',n:1}],
+    rows.map(g=>[esc(g.cro),esc(g.store),num(g.q),inr(g.n),g.q?inr(g.n/g.q):'']),'No sales report uploaded for this view yet.');
+  const F=D.files.filter(f=>view==='all'||f.store===view);
+  const BY={owner:D.me?.role==='owner'?'You':'Owner',manager:'Manager',gmail:'Email'};
+  table($('#tFiles'),[{t:'Store'},{t:'Report'},{t:'Report date'},{t:'Uploaded'},{t:'From'},{t:'Rows',n:1},{t:''}],
+    F.map(f=>[esc(f.store),KIND[f.kind],esc(f.report_date),f.uploaded_at?when(f.uploaded_at):'<span class="muted">Not yet</span>',esc(BY[f.by]||''),f.rows?num(f.rows):'',f.uploaded_at&&D.me?.role==='owner'?`<button class="link" data-store="${esc(f.store)}" data-kind="${f.kind}">Remove</button>`:'']),'');
+  document.querySelectorAll('#tFiles button[data-kind]').forEach(b=>b.onclick=()=>removeFile(b.dataset.store,b.dataset.kind));
+}
+const STORE_ID={'Titan Nirala':'nirala','Titan Mall':'mall','Fastrack Store':'fastrack'};
+// Excel export of one transfer direction. SheetJS loads only when someone exports.
+let xlsxReady=null;
+function loadXLSX(){
+  if(window.XLSX)return Promise.resolve();
+  return xlsxReady||=new Promise((ok,fail)=>{const s=document.createElement('script');s.src='{{ url_for('static', filename='stock/xlsx.full.min.js') }}';s.onload=ok;s.onerror=()=>{xlsxReady=null;fail();};document.head.append(s);});
+}
+const slug=s=>String(s).trim().replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
+const todayIST=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
+async function exportTransfer(from,to,btn){
+  const label=btn.textContent;btn.disabled=true;btn.textContent='Preparing…';
+  try{
+    await loadXLSX();
+    const rows=D.stock.filter(r=>r.transfer&&r.store===from&&r.to_store===to).sort((a,b)=>b.value-a.value);
+    const head=['SKU','Description','Brand','From store','To store','Days on shelf','Pcs','Value at MRP (₹)','Status at '+to,'Titan status at '+from,'Best Buy','Sent? (tick)'];
+    const aoa=[head,...rows.map(r=>[r.sku,r.desc,r.brand,r.store,r.to_store,r.shelf_age,r.qty,Math.round(r.value),r.other_store_status,r.status,r.best_buy==='NORMAL'?'':r.best_buy,''])];
+    const n=rows.length;
+    aoa.push([],['TOTAL','','','','','',{f:`SUM(G2:G${n+1})`,t:'n',v:rows.reduce((a,r)=>a+r.qty,0)},{f:`SUM(H2:H${n+1})`,t:'n',v:Math.round(rows.reduce((a,r)=>a+r.value,0))}]);
+    const ws=XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols']=[16,40,16,14,14,12,6,16,22,22,14,12].map(w=>({wch:w}));
+    ws['!autofilter']={ref:`A1:L${n+1}`};
+    for(let i=2;i<=n+3;i++){const c=ws['H'+i];if(c&&c.t==='n')c.z='"₹"#,##0';}
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,'Transfer');
+    XLSX.writeFile(wb,`Transfer_${slug(from)}_to_${slug(to)}_${todayIST()}.xlsx`);
+    btn.textContent=label;
+  }catch(e){btn.textContent='Could not export, try again';setTimeout(()=>{btn.textContent=label;},3000);}
+  finally{btn.disabled=false;}
+}
+async function removeFile(store,kind){
+  if(!confirm(`Remove ${store}'s ${KIND[kind]}? The manager will need to upload it again.`))return;
+  const res=await api(`{{ url_for('stock.api_remove') }}?store=${STORE_ID[store]}&kind=${kind}`,{method:'DELETE'});
+  if(res.ok)load();else alert('Could not remove it.');
+}
+load();
+</script>
+{% endblock %}
