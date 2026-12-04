@@ -13,8 +13,16 @@
     {{ csrf() }}
     <div class="row">
       <div class="field"><label for="f">From</label><input id="f" type="date" name="from" value="{{ form['from'] }}" required></div>
-      <div class="field"><label for="t">To</label><input id="t" type="date" name="to" value="{{ form['to'] }}" required></div>
+      <div class="field" id="t-field"><label for="t">To</label><input id="t" type="date" name="to" value="{{ form['to'] }}" required></div>
     </div>
+    {% if half_days %}
+    <div class="field">
+      <label class="check"><input type="checkbox" name="half_day" id="hd" {{ 'checked' if form.half_day }}> Half day only</label>
+      <span id="half-pick" hidden>
+        <label class="check"><input type="radio" name="half" value="first" {{ 'checked' if form.half != 'second' }}> First half</label>
+        <label class="check"><input type="radio" name="half" value="second" {{ 'checked' if form.half == 'second' }}> Second half</label></span>
+    </div>
+    {% endif %}
     <p id="preview" class="small" aria-live="polite" style="margin:0 0 10px"></p>
     <div class="field"><label for="r">Reason</label>
       <textarea id="r" name="reason" maxlength="{{ max_comment }}" required>{{ form['reason'] }}</textarea></div>
@@ -26,7 +34,7 @@
   {% endif %}
   {% if credits %}
     <p class="small" style="margin-bottom:0">You have <b>{{ credits|length }}</b> comp-off{{ 's' if credits|length != 1 }}:
-      {% for c in credits %}worked {{ c.day|isodate }}, usable until {{ c.until|isodate }}{{ '; ' if not loop.last }}{% endfor %}.
+      {% for c in credits %}worked {{ c.day|isodate }}{% if c.left < 1 %} (half left){% endif %}, usable until {{ c.until|isodate }}{{ '; ' if not loop.last }}{% endfor %}.
       An approved leave uses them automatically.</p>
   {% endif %}
 </div>
@@ -37,7 +45,7 @@
   <tbody>
   {% for r, n in requests %}
     <tr>
-      <td class="nowrap">{{ span(r.start_date, r.end_date) }}<div class="small muted">{{ n }} working day{{ 's' if n != 1 }}</div></td>
+      <td class="nowrap">{{ span(r.start_date, r.end_date, r.half) }}<div class="small muted">{% if r.half %}half a day{% else %}{{ n }} working day{{ 's' if n != 1 }}{% endif %}</div></td>
       <td>{{ status_pill(r.status) }}</td>
       <td>{{ r.staff_comment }}
         {% if r.manager_comment %}<div class="small muted">— {{ r.decided_by_name or '' }}: “{{ r.manager_comment }}”</div>{% endif %}
@@ -57,15 +65,20 @@
 <script>
 (function () {
   var f = document.getElementById('f'), t = document.getElementById('t'), out = document.getElementById('preview');
+  var hd = document.getElementById('hd'), pick = document.getElementById('half-pick'), tf = document.getElementById('t-field');
+  function half() { if (!hd || !hd.checked) return ''; var r = document.querySelector('input[name=half]:checked'); return r ? r.value : 'first'; }
   function update() {
-    if (f.value && !t.value) t.value = f.value;
+    if (hd) { tf.hidden = hd.checked; t.required = !hd.checked; pick.hidden = !hd.checked; }
+    if (f.value && (!t.value || half())) t.value = f.value;
     if (!f.value || !t.value) { out.textContent = ''; return; }
-    fetch('{{ url_for('leave.my_leave_preview') }}?from=' + f.value + '&to=' + t.value, {credentials: 'same-origin'})
+    fetch('{{ url_for('leave.my_leave_preview') }}?from=' + f.value + '&to=' + t.value + (half() ? '&half=' + half() : ''), {credentials: 'same-origin'})
       .then(function (r) { return r.json(); })
       .then(function (d) { out.textContent = d.text || ''; })
       .catch(function () { out.textContent = ''; });
   }
-  f.addEventListener('change', update); t.addEventListener('change', update); update();
+  f.addEventListener('change', update); t.addEventListener('change', update);
+  if (hd) { hd.addEventListener('change', update); document.querySelectorAll('input[name=half]').forEach(function (r) { r.addEventListener('change', update); }); }
+  update();
 })();
 </script>
 {% endblock %}

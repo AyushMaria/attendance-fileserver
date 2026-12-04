@@ -185,6 +185,38 @@ def store_policy(store):
     return redirect(url_for("admin.stores") + f"#s-{store}")
 
 
+@bp.post("/stores/<store>/half-days")
+@auth.require_role("owner")
+def store_half_days(store):
+    """Half days: a day with fewer hours than this (first to last punch)
+    counts as a half day, from the date given; half-day leave is allowed.
+    Empty hours switches half days off."""
+    conn = db.get_db()
+    store_row(store)
+    raw_hours = request.form.get("half_day_hours", "").strip()
+    raw_from = request.form.get("half_day_from", "").strip()
+    try:
+        hours = float(raw_hours) if raw_hours else None
+        start = date.fromisoformat(raw_from) if raw_from else clock.today()
+    except ValueError:
+        flash("Hours must be a number, like 4.5, and the date a real date.", "error")
+        return redirect(url_for("admin.stores") + f"#s-{store}")
+    if hours is not None and not 0.5 <= hours <= 12:
+        flash("Half-day hours must be between 0.5 and 12.", "error")
+        return redirect(url_for("admin.stores") + f"#s-{store}")
+    if hours is not None and not (2020 <= start.year <= clock.today().year + 1):
+        flash("Choose a sensible start date.", "error")
+        return redirect(url_for("admin.stores") + f"#s-{store}")
+    conn.execute("UPDATE stores SET half_day_hours=?, half_day_from=? WHERE store=?",
+                 (hours, start.isoformat() if hours is not None else None, store))
+    db.audit(conn, g.user["id"], "store.half_days", store,
+             {"hours": hours, "from": start.isoformat() if hours is not None else None}, ip())
+    conn.commit()
+    flash(f"Half days at {store}: " + (f"under {hours:g} hours, from {start.strftime('%d %b %Y')}."
+                                       if hours is not None else "switched off."), "ok")
+    return redirect(url_for("admin.stores") + f"#s-{store}")
+
+
 @bp.route("/stores/<store>/tally", methods=["GET", "POST"])
 @auth.require_role("owner")
 def leave_tally(store):
