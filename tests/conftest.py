@@ -99,14 +99,14 @@ class Factory:
             "VALUES (?,?,?,?,?,'x')", (store, str(user_id), weekdays, eff, by))
         self.conn.commit()
 
-    def leave(self, store, user_id, start, end, status="approved", comment="", by=None):
+    def leave(self, store, user_id, start, end, status="approved", comment="", by=None, half=None):
         by = by or self._any_user()
         cur = self.conn.execute(
             "INSERT INTO leaves (store, user_id, start_date, end_date, staff_comment, status, "
-            "created_by, created_at, decided_by, decided_at) VALUES (?,?,?,?,?,?,?,'x',?,?)",
+            "created_by, created_at, decided_by, decided_at, half) VALUES (?,?,?,?,?,?,?,'x',?,?,?)",
             (store, str(user_id), start, end, comment, status, by,
              by if status in ("approved", "rejected") else None,
-             "2026-10-01T00:00:00Z" if status in ("approved", "rejected") else None))
+             "2026-10-01T00:00:00Z" if status in ("approved", "rejected") else None, half))
         self.conn.commit()
         return cur.lastrowid
 

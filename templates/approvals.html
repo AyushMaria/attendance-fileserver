@@ -11,7 +11,7 @@
   <div class="card">
     <div><b>{{ r.store }} · {{ r.user_id }} {{ r.emp_name or '' }}</b>
       <span class="muted small">{{ {'cro': 'CRO', 'manager': 'Manager'}.get(r.emp_role, '') }}</span></div>
-    <div>{{ span(r.start_date, r.end_date) }} · {{ text }}</div>
+    <div>{{ span(r.start_date, r.end_date, r.half) }} · {{ text }}</div>
     <div class="muted">“{{ r.staff_comment }}”</div>
     <form method="post" action="{{ url_for('leave.decide', leave_id=r.id) }}" class="row" style="margin-top:8px;align-items:flex-end">
       {{ csrf() }}
@@ -35,8 +35,17 @@
           {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}">{{ e.store }} · {{ e.user_id }} {{ e.name }}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="rf">From</label><input id="rf" type="date" name="from" required></div>
-      <div class="field"><label for="rt">To</label><input id="rt" type="date" name="to" required></div>
+      <div class="field" id="rt-field"><label for="rt">To</label><input id="rt" type="date" name="to" required></div>
     </div>
+    {% if half_stores %}
+    <div class="field">
+      <label class="check"><input type="checkbox" name="half_day" id="rhd"> Half day only</label>
+      <span id="rhalf" hidden>
+        <label class="check"><input type="radio" name="half" value="first" checked> First half</label>
+        <label class="check"><input type="radio" name="half" value="second"> Second half</label></span>
+      <div class="small muted">Half-day leave is used at: {{ half_stores|join(', ') }}.</div>
+    </div>
+    {% endif %}
     <div class="field"><label for="rn">Note</label><input id="rn" type="text" name="note" maxlength="{{ max_comment }}" placeholder="e.g. phoned in sick"></div>
     <button type="submit">Record as approved</button>
   </form>
@@ -76,7 +85,7 @@
   {% for r in decided %}
     <tr>
       <td class="nowrap">{{ r.store }} · {{ r.user_id }} {{ r.emp_name or '' }}</td>
-      <td class="nowrap">{{ span(r.start_date, r.end_date) }}</td>
+      <td class="nowrap">{{ span(r.start_date, r.end_date, r.half) }}</td>
       <td>{{ status_pill(r.status) }} <span class="small muted">by {{ r.decided_by_name or '?' }}</span></td>
       <td>“{{ r.staff_comment }}”{% if r.manager_comment %}<div class="small muted">{{ r.manager_comment }}</div>{% endif %}</td>
       <td>{% if r.status == 'approved' and me.role == 'owner' %}
@@ -98,4 +107,14 @@
   </tbody>
 </table></div>
 {% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var hd = document.getElementById('rhd'); if (!hd) return;
+  var rt = document.getElementById('rt'), f = document.getElementById('rt-field'), h = document.getElementById('rhalf');
+  function sync() { f.hidden = hd.checked; rt.required = !hd.checked; h.hidden = !hd.checked; }
+  hd.addEventListener('change', sync); sync();
+})();
+</script>
 {% endblock %}

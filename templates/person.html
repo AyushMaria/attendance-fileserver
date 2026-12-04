@@ -38,7 +38,7 @@
   {% endfor %}
   </tbody>
 </table>
-{{ legend(uses_co, uses_wo, uses_co) }}
+{{ legend(uses_co, uses_wo, uses_co, uses_half) }}
 
 <div class="stats" style="margin-top:14px">
   <span><b>{{ totals.present }}</b> present</span><span><b>{{ totals.LT }}</b> late</span>
@@ -94,7 +94,7 @@
   <tbody>
   {% for l in leaves %}
     <tr>
-      <td class="nowrap">{{ span(l.start_date, l.end_date) }}</td>
+      <td class="nowrap">{{ span(l.start_date, l.end_date, l.half) }}</td>
       <td>{{ status_pill(l.status) }}</td>
       <td>{{ l.staff_comment }}{% if l.manager_comment %}<div class="small muted">— {{ l.decided_by_name or '' }}: “{{ l.manager_comment }}”</div>{% endif %}</td>
       {% if me.role == 'owner' %}<td>{% if l.status == 'approved' %}

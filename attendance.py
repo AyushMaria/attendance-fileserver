@@ -28,7 +28,9 @@ CODE_LABELS = {
     "P": "Present", "LT": "Late", "WO": "Weekly off", "L": "Leave",
     "CO": "Comp-off", "A*": "Leave pending", "A": "Absent",
     "NOT_IN_YET": "Not in yet", "NODATA": "No punches",
+    "HD": "Half day", "HL": "Half-day leave", "HLA": "Half-day leave, absent the other half",
 }
+HALVES = {"first": "first half", "second": "second half"}
 WEEKDAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
@@ -46,6 +48,7 @@ class Leave:
     decided_by_name: str = ""
     created_by: int = 0
     decided_by: int = 0
+    half: str | None = None          # None = whole days; "first" / "second" = half of one day
 
     def covers(self, day):
         return self.start <= day <= self.end
@@ -147,6 +150,7 @@ class Cell:
     shift: "Shift | None" = None     # the shift they were counted on (days they came in)
     manual: dict | None = None       # a correction made by hand: code, note, by, at
     day_over: bool = True            # False for today before closing time
+    half_co: bool = False            # a half-day leave covered by half a comp-off
 
     @property
     def first(self):
@@ -256,6 +260,7 @@ class Credit:
     until: date
     granted: bool = False
     hours: float = 0.0
+    left: float = 1.0    # 0.5 when half of it went on a half-day leave
 
 
 # ----------------------------------------------------------------- helpers
@@ -361,22 +366,26 @@ def active_leave(day, leaves):
     return min(covering, key=lambda l: PRIORITY[l.status], default=None)
 
 
-def allocate_comp_offs(credit_days, leave_days, window_days):
+def allocate_comp_offs(credit_days, leave_days, window_days, need=None):
     """Match approved-leave days to worked weekly offs (comp-off credits).
 
     A credit can cover a leave day up to `window_days` before or after the
     day it was earned. Leave days are taken in date order, and each takes
     the earliest-earned credit that can still cover it. This covers the
     largest possible number of leave days.
+    need: {leave_day: 0.5} for half-day leaves, which take half a credit, so
+    one comp-off covers two half days. Whole days need a whole credit.
     Returns {leave_day: credit_day}.
     """
-    available = sorted(credit_days)
+    need = need or {}
+    left = {c: 1.0 for c in sorted(credit_days)}
     used = {}
     for day in sorted(leave_days):
-        for credit in available:
-            if abs((day - credit).days) <= window_days:
+        n = need.get(day, 1.0)
+        for credit in left:
+            if left[credit] >= n and abs((day - credit).days) <= window_days:
                 used[day] = credit
-                available.remove(credit)
+                left[credit] -= n
                 break
     return used
 
@@ -432,6 +441,10 @@ class StoreData:
         if not self.uses_comp_offs:
             self.cfg = CompConfig(self.cfg.min_hours, self.cfg.window_days, None)
         self.policy = LeavePolicy.from_row(row)
+        # Half days: under this many hours worked (first to last punch), from this day on.
+        self.half_hours = row["half_day_hours"] if "half_day_hours" in keys else None
+        hf = row["half_day_from"] if "half_day_from" in keys else None
+        self.half_from = date.fromisoformat(hf) if hf else None
 
         only = ""
         args = [store]
@@ -567,23 +580,38 @@ class StoreData:
         leaves = self.leaves_for(uid) + list(extra_leaves)
         # no comp-off can reach a leave day earlier than this
         lower = min(credits) - timedelta(days=self.cfg.window_days)
-        leave_days = set()
+        leave_days, need = set(), {}
         for lv in leaves:
             if lv.status != "approved":
                 continue
             for d in daterange(max(lv.start, lower), lv.end):
                 if d.weekday() in wo.days_on(d):
                     continue
-                if d in spans:                        # came in: not a leave day
+                if lv.half:
+                    need[d] = 0.5                     # half a day: half a credit
+                elif d in spans:                      # came in: not a leave day
                     continue
                 if d <= self.today and not self.store_open_on(d):
                     continue                          # nobody worked that day: shows as no data
                 if active_leave(d, leaves) is not lv:
                     continue
                 leave_days.add(d)
-        result = (credits, allocate_comp_offs(credits, leave_days, self.cfg.window_days))
+        result = (credits, allocate_comp_offs(credits, leave_days, self.cfg.window_days, need))
         self._comp_cache[key] = result
         return result
+
+    def half_day_on(self, day):
+        return self.half_hours is not None and self.half_from is not None and day >= self.half_from
+
+    def worked_hours(self, punches):
+        """First to last punch, double taps counted once; None with a single punch."""
+        taps = []
+        for t in punches:
+            if not taps or t - taps[-1] > DOUBLE_TAP:
+                taps.append(t)
+        if len(taps) < 2:
+            return None
+        return (taps[-1] - taps[0]).total_seconds() / 3600
 
     def _base(self, uid, day):
         """(code, leave) for a past or current day, before any allowance:
@@ -705,6 +733,26 @@ class StoreData:
             late, c.shift = self.rules.is_late(punches[0])
             if code == "P" and late:
                 c.code = "LT"
+        lv = c.leave
+        if lv is not None and lv.half and lv.status == "approved" and not on_wo and c.code in ("P", "LT", "L", "CO"):
+            # Half-day leave: the other half is worked, or absent.
+            c.code = "HL" if punches else "HLA"
+            c.note = HALVES.get(lv.half, "half day") + " off" + (f": {lv.staff_comment}" if lv.staff_comment else "")
+            if day in matches:
+                c.half_co = True
+                c.comp_note = f"half covered by the comp-off for {fmt_day(matches[day])}"
+            elif c.comp_note.startswith("covered by"):
+                c.comp_note = ""
+            if not punches and day == self.today and self.now.time() < self.rules.day_end:
+                c.code = "NOT_IN_YET"
+        elif punches and c.code in ("P", "LT") and not on_wo and c.day_over and self.half_day_on(day) \
+                and not (lv is not None and lv.status == "approved"):
+            hours = self.worked_hours(punches)
+            if hours is not None and hours < self.half_hours:
+                c.code = "HD"
+                c.note = f"in for {hours:.1f} h, under {self.half_hours:g} h"
+                if lv is not None and lv.status == "pending":
+                    c.note += " · leave requested"
         if c.code in ("A", "A*") and day == self.today and self.now.time() < self.rules.day_end:
             c.code = "NOT_IN_YET"
         ov = self.overrides.get((uid, day))
@@ -745,13 +793,19 @@ class StoreData:
         """Every comp-off this person has earned, with where it went."""
         uid = str(user_id)
         credits, matches = self.comp(uid)
-        by_credit = {c: l for l, c in matches.items()}
+        halves = {d for lv in self.leaves_for(uid) if lv.half and lv.status == "approved"
+                  for d in daterange(lv.start, lv.end)}
+        by_credit, spent = {}, {}
+        for l, c in sorted(matches.items()):
+            by_credit.setdefault(c, l)
+            spent[c] = spent.get(c, 0) + (0.5 if l in halves else 1.0)
         grants = self.grants.get(uid, set())
         spans = self.spans.get(uid, {})
         out = []
         for c in sorted(credits):
             until = c + timedelta(days=self.cfg.window_days)
-            if c in by_credit:
+            left = 1.0 - spent.get(c, 0)
+            if left <= 0:
                 status = "used"
             elif until < self.today:
                 status = "expired"
@@ -760,16 +814,16 @@ class StoreData:
             hours = 0.0
             if c in spans:
                 hours = (spans[c][1] - spans[c][0]).total_seconds() / 3600
-            out.append(Credit(c, status, by_credit.get(c), until, c in grants, hours))
+            out.append(Credit(c, status, by_credit.get(c), until, c in grants, hours, max(left, 0)))
         return out
 
-    def leave_preview(self, user_id, start, end):
+    def leave_preview(self, user_id, start, end, half=None):
         """For a leave being requested or approved: (working days, [(day,
         credit_day)] that comp-offs would cover if it were approved)."""
         uid = str(user_id)
         wo = self.wo_history(uid)
         days = working_days(start, end, wo)
-        probe = Leave(start, end, "approved", id=-1, user_id=uid)
+        probe = Leave(start, end, "approved", id=-1, user_id=uid, half=half)
         existing = [l for l in self.leaves_for(uid)
                     if not (l.status == "approved" and l.start == start and l.end == end)]
         # Work it out as though this leave were approved (and, if it already
@@ -794,7 +848,8 @@ def leave_from_row(r):
     return Leave(date.fromisoformat(r["start_date"]), date.fromisoformat(r["end_date"]),
                  r["status"], r["staff_comment"], r["manager_comment"], r["id"], r["user_id"],
                  (r["decided_by_name"] if "decided_by_name" in keys else "") or "",
-                 r["created_by"], r["decided_by"] or 0)
+                 r["created_by"], r["decided_by"] or 0,
+                 (r["half"] if "half" in keys else None) or None)
 
 
 def natural_key(user_id):
@@ -807,10 +862,24 @@ def natural_key(user_id):
 def summarize(cells):
     """Totals for a row or a day, counting only up to today and ignoring
     days with no data."""
-    out = {"P": 0, "LT": 0, "WO": 0, "L": 0, "CO": 0, "A*": 0, "A": 0, "NOT_IN_YET": 0}
+    out = {"P": 0, "LT": 0, "WO": 0, "L": 0, "CO": 0, "A*": 0, "A": 0, "NOT_IN_YET": 0,
+           "HD": 0, "HL": 0, "HLA": 0}
+    half_co = 0
     for c in cells:
         if c.code in out:
             out[c.code] += 1
-    out["present"] = out["P"] + out["LT"]
-    out["unapproved"] = out["A"] + out["A*"]
+        if c.code in ("HL", "HLA") and c.half_co:
+            half_co += 1
+    halves = out["HL"] + out["HLA"]
+    # A half day is half present and half absent; a half-day leave is half
+    # leave (or half comp-off) and half present, or half absent with no punches.
+    out["present"] = _whole(out["P"] + out["LT"] + 0.5 * (out["HD"] + out["HL"]))
+    out["L"] = _whole(out["L"] + 0.5 * (halves - half_co))
+    out["CO"] = _whole(out["CO"] + 0.5 * half_co)
+    out["unapproved"] = _whole(out["A"] + out["A*"] + 0.5 * (out["HD"] + out["HLA"]))
     return out
+
+
+def _whole(x):
+    """12.0 -> 12, 12.5 stays."""
+    return int(x) if float(x).is_integer() else x

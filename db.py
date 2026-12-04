@@ -303,6 +303,11 @@ ADDED_COLUMNS = [
     # a name typed in on the website (the office device has no names):
     # the device sync never overwrites it
     ("employees", "name_locked", "INTEGER NOT NULL DEFAULT 0"),
+    # half days: a day with fewer hours than this counts as a half day, from half_day_from on
+    ("stores", "half_day_hours", "REAL"),
+    ("stores", "half_day_from", "TEXT"),
+    # half-day leave: 'first' or 'second' half of a single day; NULL = whole days
+    ("leaves", "half", "TEXT"),
 ]
 
 

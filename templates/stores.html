@@ -82,6 +82,19 @@
           {% if r.leave_allowance is not none %}<a href="{{ url_for('admin.leave_tally', store=r.store) }}">Enter the leave tally</a>{% if r.tally_as_of %} (counted up to {{ r.tally_as_of|isodate }}){% endif %}.{% endif %}</p>
       </form>
     </details>
+    <details class="more" style="margin-bottom:8px" {{ 'open' if r.half_day_hours is not none }}><summary>Half days{% if r.half_day_hours is not none %}: under {{ '%g'|format(r.half_day_hours) }} hours{% else %}: off{% endif %}</summary>
+      <form method="post" action="{{ url_for('admin.store_half_days', store=r.store) }}" style="margin-top:6px">
+        {{ csrf() }}
+        <div class="row" style="align-items:flex-end">
+          <div class="field"><label>Half day if in for under (hours; empty = off)</label>
+            <input type="number" name="half_day_hours" min="0.5" max="12" step="0.25" value="{{ '' if r.half_day_hours is none else '%g'|format(r.half_day_hours) }}" placeholder="e.g. 4.5"></div>
+          <div class="field"><label>Counting from</label>
+            <input type="date" name="half_day_from" value="{{ r.half_day_from or today.isoformat() }}"></div>
+          <div class="field" style="flex:0 0 auto"><button type="submit" class="plain small">Save</button></div>
+        </div>
+        <p class="small muted" style="margin:0">Hours are from first to last punch. A day with fewer counts as half present, half absent, from the date above on - earlier months stay as they were. Staff can also ask for half-day leave (first or second half), which uses half a comp-off where they have one.</p>
+      </form>
+    </details>
     <details class="more"><summary>Sync key</summary>
       <form method="post" action="{{ url_for('admin.store_key', store=r.store) }}" style="margin-top:8px">
         {{ csrf() }}<input type="hidden" name="action" value="enter">

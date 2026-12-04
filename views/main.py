@@ -117,13 +117,13 @@ def month(store, month):
         if d > now.date():
             headcount.append(None)
         else:
-            headcount.append(sum(1 for r in rows if r["cells"][i].code in ("P", "LT")))
+            headcount.append(sum(1 for r in rows if r["cells"][i].code in ("P", "LT", "HD", "HL")))
     return render_template(
         "month.html", store=row, first=first, days=days, rows=rows, headcount=headcount,
         prev=shift_month(first, -1).strftime("%Y-%m"), next=shift_month(first, 1).strftime("%Y-%m"),
         this_month=now.strftime("%Y-%m"), today=now.date(), show_all=show_all, who=who,
         uses_wo=data.uses_weekly_offs, uses_co=data.uses_comp_offs,
-        allowance=data.policy.allowance)
+        allowance=data.policy.allowance, uses_half=data.half_hours is not None)
 
 
 # ----------------------------------------------------------------- day
@@ -140,10 +140,10 @@ def day(store, day):
         c = data.cell(p["user_id"], d)
         if c.punches:
             present.append((p, c))
-        elif p["on_device"] or c.code in ("L", "CO", "A*"):
+        elif p["on_device"] or c.code in ("L", "CO", "A*", "HLA"):
             absent.append((p, c))
     present.sort(key=lambda pc: pc[1].punches[0])
-    order = {"NOT_IN_YET": 0, "A": 1, "A*": 2, "L": 3, "CO": 4, "WO": 5, "NODATA": 6, None: 7}
+    order = {"NOT_IN_YET": 0, "A": 1, "A*": 2, "HLA": 3, "L": 3, "CO": 4, "WO": 5, "NODATA": 6, None: 7}
     absent.sort(key=lambda pc: (order.get(pc[1].code, 9), natural_key(pc[0]["user_id"])))
     counts = summarize([c for _, c in present] + [c for _, c in absent])
     counts["on_wo"] = sum(1 for _, c in present if c.weekly_off)
@@ -153,7 +153,7 @@ def day(store, day):
     can_act = {p["user_id"] for p, _c in present + absent} if g.user["role"] == "owner" else set()
     return render_template(
         "day.html", store=row, day=d, present=present, absent=absent, counts=counts,
-        can_act=can_act, uses_wo=data.uses_weekly_offs,
+        can_act=can_act, uses_wo=data.uses_weekly_offs, uses_half=data.half_hours is not None,
         timeline=timeline, prev=(d - timedelta(days=1)).isoformat(),
         next=(d + timedelta(days=1)).isoformat(), today=now.date(), rules=data.rules,
         is_today=(d == now.date()), store_open=data.store_open_on(d))
@@ -244,7 +244,7 @@ def person(store, user_id, month):
         this_month=now.strftime("%Y-%m"), is_self=auth.is_self(g.user, store, user_id),
         wo_now=wo_now, wo_from=wo_from, comp_on=data.cfg.comp_from is not None, cfg=data.cfg,
         uses_wo=data.uses_weekly_offs, uses_co=data.uses_comp_offs,
-        allow=data.allowance(user_id), policy=data.policy,
+        allow=data.allowance(user_id), policy=data.policy, uses_half=data.half_hours is not None,
         can_act=auth.can_act_for(g.user, store, user_id, conn))
 
 

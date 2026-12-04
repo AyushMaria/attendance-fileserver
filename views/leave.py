@@ -17,10 +17,29 @@ MAX_SPAN_DAYS = 31
 MAX_COMMENT = 300
 
 
-def leave_problem(conn, store, user_id, start, end, comment):
+def half_days_on(conn, store):
+    row = conn.execute("SELECT half_day_hours FROM stores WHERE store=?", (store,)).fetchone()
+    return bool(row) and row["half_day_hours"] is not None
+
+
+def form_half():
+    """'first' / 'second' when the form asks for half a day, else None."""
+    if request.form.get("half_day") != "on":
+        return None
+    return request.form.get("half") if request.form.get("half") in ("first", "second") else ""
+
+
+def leave_problem(conn, store, user_id, start, end, comment, half=None):
     """Why this leave can't be saved, or None."""
     if start is None or end is None:
         return "Choose both dates."
+    if half is not None:
+        if not half_days_on(conn, store):
+            return "Half-day leave isn't used at this location."
+        if half not in ("first", "second"):
+            return "Choose the first or second half of the day."
+        if start != end:
+            return "A half-day leave is for a single date."
     today = clock.today()
     if not (today - timedelta(days=366) <= start and end <= today + timedelta(days=366)):
         return "Leave can only be for dates within a year of today - check the year."
@@ -47,12 +66,17 @@ def form_date(name):
         return None
 
 
-def preview_text(conn, store, user_id, start, end):
+def preview_text(conn, store, user_id, start, end, half=None):
     """'2 working days - 1 covered by comp-off (worked Sun 27 Sep), 1 leave'."""
     now = clock.now_local()
     data = StoreData(conn, store, start, end, now, user_ids=[user_id])
-    days, covered = data.leave_preview(user_id, start, end)
+    days, covered = data.leave_preview(user_id, start, end, half)
     n = len(days)
+    if half:
+        text = f"Half a day ({half} half)" if days else "Not a working day"
+        if covered:
+            text += f" - half of the comp-off for {fmt_day(covered[0][1])}"
+        return text, (0.5 if days else 0), covered
     text = f"{n} working day{'s' if n != 1 else ''}"
     if covered:
         worked = ", ".join(f"worked {fmt_day(c)}" for _d, c in covered)
@@ -79,22 +103,25 @@ def my_leave():
     conn = db.get_db()
     store, user_id = own_person()       # always the signed-in person, never the form's
     error = None
-    form = {"from": "", "to": "", "reason": ""}
+    form = {"from": "", "to": "", "reason": "", "half_day": "", "half": "first"}
     if request.method == "POST":
-        start, end = form_date("from"), form_date("to")
+        half = form_half()
+        start = form_date("from")
+        end = start if half is not None else form_date("to")
         reason = request.form.get("reason", "").strip()
         form = {"from": request.form.get("from", ""), "to": request.form.get("to", ""),
-                "reason": reason}
-        error = leave_problem(conn, store, user_id, start, end, reason)
+                "reason": reason, "half_day": "on" if half is not None else "",
+                "half": half or "first"}
+        error = leave_problem(conn, store, user_id, start, end, reason, half)
         if error is None:
             cur = conn.execute(
                 "INSERT INTO leaves (store, user_id, start_date, end_date, staff_comment, status, "
-                "created_by, created_at) VALUES (?,?,?,?,?,'pending',?,?)",
+                "created_by, created_at, half) VALUES (?,?,?,?,?,'pending',?,?,?)",
                 (store, user_id, start.isoformat(), end.isoformat(), reason, g.user["id"],
-                 db.utc_now_iso()))
+                 db.utc_now_iso(), half))
             db.audit(conn, g.user["id"], "leave.request", f"leave:{cur.lastrowid}",
                      {"store": store, "user_id": user_id, "from": start.isoformat(),
-                      "to": end.isoformat()}, auth.client_ip())
+                      "to": end.isoformat(), "half": half}, auth.client_ip())
             conn.commit()
             flash("Leave request sent.", "ok")
             return redirect(url_for("leave.my_leave"))
@@ -111,24 +138,26 @@ def my_leave():
     wo = data.wo_history(user_id)
     for r in rows:
         lv = leave_from_row(r)
-        requests_.append((r, len(working_days(lv.start, lv.end, wo))))
+        n = len(working_days(lv.start, lv.end, wo))
+        requests_.append((r, 0.5 * n if lv.half else n))
     return render_template("leave.html", error=error, form=form, requests=requests_,
                            credits=credits, today=now.date(), max_comment=MAX_COMMENT,
-                           allow=allow)
+                           allow=allow, half_days=half_days_on(conn, store))
 
 
 @bp.get("/leave/preview")
 @auth.require_role("cro", "manager")
 def my_leave_preview():
     store, user_id = own_person()
+    half = request.args.get("half") if request.args.get("half") in ("first", "second") else None
     try:
         start = date.fromisoformat(request.args.get("from", ""))
-        end = date.fromisoformat(request.args.get("to", ""))
+        end = start if half else date.fromisoformat(request.args.get("to", ""))
     except ValueError:
         return jsonify({"text": ""})
-    if leave_problem(db.get_db(), store, "-", start, end, "") is not None:
+    if leave_problem(db.get_db(), store, "-", start, end, "", half) is not None:
         return jsonify({"text": ""})
-    text, _n, _covered = preview_text(db.get_db(), store, user_id, start, end)
+    text, _n, _covered = preview_text(db.get_db(), store, user_id, start, end, half)
     return jsonify({"text": text + (" if approved" if _covered else "")})
 
 
@@ -220,7 +249,7 @@ def approvals():
     for r in pending_for(g.user, conn):
         text, _n, _c = preview_text(conn, r["store"], r["user_id"],
                                     date.fromisoformat(r["start_date"]),
-                                    date.fromisoformat(r["end_date"]))
+                                    date.fromisoformat(r["end_date"]), r["half"])
         pending.append((r, text))
     since = (clock.now_local() - timedelta(days=30)).strftime("%Y-%m-%d")
     decided = [r for r in conn.execute(
@@ -230,8 +259,10 @@ def approvals():
         "WHERE l.status IN ('approved','rejected') AND l.decided_at >= ? "
         "ORDER BY l.decided_at DESC LIMIT 100", (since,)).fetchall()
         if auth.can_act_for(g.user, r["store"], r["user_id"], conn)]
+    people = actable_people(conn)
+    half_stores = sorted({e["store"] for e in people if half_days_on(conn, e["store"])})
     return render_template("approvals.html", pending=pending, decided=decided,
-                           people=actable_people(conn), checks=comp_checks(conn),
+                           people=people, checks=comp_checks(conn), half_stores=half_stores,
                            today=clock.today(), max_comment=MAX_COMMENT)
 
 
@@ -335,21 +366,23 @@ def form_person(conn):
 def record():
     conn = db.get_db()
     store, user_id = form_person(conn)
-    start, end = form_date("from"), form_date("to")
+    half = form_half()
+    start = form_date("from")
+    end = start if half is not None else form_date("to")
     note = request.form.get("note", "").strip()
-    problem = leave_problem(conn, store, user_id, start, end, note)
+    problem = leave_problem(conn, store, user_id, start, end, note, half)
     if problem:
         flash(problem, "error")
         return redirect(url_for("leave.approvals"))
     now = db.utc_now_iso()
     cur = conn.execute(
         "INSERT INTO leaves (store, user_id, start_date, end_date, staff_comment, status, "
-        "created_by, created_at, decided_by, decided_at) VALUES (?,?,?,?,?,'approved',?,?,?,?)",
+        "created_by, created_at, decided_by, decided_at, half) VALUES (?,?,?,?,?,'approved',?,?,?,?,?)",
         (store, user_id, start.isoformat(), end.isoformat(), note, g.user["id"], now,
-         g.user["id"], now))
+         g.user["id"], now, half))
     db.audit(conn, g.user["id"], "leave.record", f"leave:{cur.lastrowid}",
              {"store": store, "user_id": user_id, "from": start.isoformat(),
-              "to": end.isoformat()}, auth.client_ip())
+              "to": end.isoformat(), "half": half}, auth.client_ip())
     conn.commit()
     flash("Leave recorded as approved.", "ok")
     return redirect(url_for("leave.approvals"))

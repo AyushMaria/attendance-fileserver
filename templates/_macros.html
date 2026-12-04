@@ -3,19 +3,20 @@
 {%- endmacro %}
 
 {% macro short(code) -%}
-{%- if code == 'NOT_IN_YET' -%}·{%- elif code == 'NODATA' -%}░{%- elif code -%}{{ code }}{%- endif -%}
+{%- if code == 'NOT_IN_YET' -%}·{%- elif code == 'NODATA' -%}░{%- elif code == 'HD' -%}½{%- elif code == 'HL' -%}½L{%- elif code == 'HLA' -%}½A{%- elif code -%}{{ code }}{%- endif -%}
 {%- endmacro %}
 
 {% macro badge(code, plus=false) -%}
 <span class="code {{ kcls(code) }}" title="{{ CODE_LABELS.get(code, '') }}">{{ short(code) }}{% if plus %}⁺{% endif %}</span>
 {%- endmacro %}
 
-{% macro legend(show_plus=true, show_wo=true, show_co=true) %}
+{% macro legend(show_plus=true, show_wo=true, show_co=true, show_half=false) %}
 <div class="legend">
   <span>{{ badge('P') }}present</span><span>{{ badge('LT') }}late</span>
   {% if show_wo %}<span>{{ badge('WO') }}weekly off</span>{% endif %}<span>{{ badge('L') }}leave</span>
   {% if show_co %}<span>{{ badge('CO') }}leave covered by comp-off</span>{% endif %}
   <span>{{ badge('A*') }}absent, leave pending</span><span>{{ badge('A') }}absent</span>
+  {% if show_half %}<span>{{ badge('HD') }}half day (too few hours)</span><span>{{ badge('HL') }}half-day leave, worked the other half</span><span>{{ badge('HLA') }}half-day leave, absent the other half</span>{% endif %}
   <span>{{ badge('NOT_IN_YET') }}not in yet</span><span>{{ badge('NODATA') }}no punches at the store</span>
   {% if show_plus and show_co %}<span>{{ badge('P', true) }}worked a weekly off, earned a comp-off</span>{% endif %}
   <span><span class="code k-P">P<sup style="color:#1f3a5f">✎</sup></span> corrected by hand</span>
@@ -30,6 +31,7 @@
 <span class="pill {{ {'approved':'good','rejected':'bad','pending':'warn'}.get(status, '') }}">{{ status|capitalize }}</span>
 {%- endmacro %}
 
-{% macro span(start, end) -%}
+{% macro span(start, end, half=none) -%}
 {%- if start == end -%}{{ start|isodate }}{%- else -%}{{ start|isodate }} – {{ end|isodate }}{%- endif -%}
+{%- if half %}, {{ half }} half{% endif -%}
 {%- endmacro %}
