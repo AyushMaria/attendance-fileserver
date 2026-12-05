@@ -1,15 +1,16 @@
 """The Stock section: Titan stock health inside the attendance portal.
 
-Pages: /stock (dashboard), /stock/upload, /stock/incentives.
+Pages: /stock (dashboard), /stock/upload, /stock/incentives, /stock/reorder, /stock/orders.
 The pages fetch their data from /stock/api/... as JSON, with the signed-in
 session (and the CSRF token for changes). Who may see what is in stock/service.py."""
 
 import functools
 
-from flask import Blueprint, abort, g, jsonify, render_template, request
+from flask import Blueprint, Response, abort, g, jsonify, render_template, request
 
 import auth
 import db
+from stock import order_service as osvc
 from stock import service as svc
 from stock.compute import STORES
 
@@ -48,7 +49,8 @@ def reply(result, audit=None):
 @bp.get("")
 @stock_access
 def dashboard():
-    return render_template("stock/dashboard.html", stk=svc.me(g.user, db.get_db()))
+    conn = db.get_db()
+    return render_template("stock/dashboard.html", stk=svc.me(g.user, conn), pending=osvc.pending_info(g.user, conn))
 
 
 @bp.get("/upload")
@@ -59,6 +61,18 @@ def upload_page():
         abort(404)
     stores = [s for s in STORES if s["id"] in m["stores"]]
     return render_template("stock/upload.html", stk=m, stores=stores)
+
+
+@bp.get("/reorder")
+@stock_access
+def reorder_page():
+    return render_template("stock/reorder.html", stk=svc.me(g.user, db.get_db()))
+
+
+@bp.get("/api/reorder")
+@stock_access
+def api_reorder():
+    return jsonify(svc.reorder(g.user, db.get_db()))
 
 
 @bp.get("/incentives")
@@ -142,3 +156,75 @@ def api_copy_schemes():
     body = request.get_json(silent=True) or {}
     res = svc.copy_old_schemes(g.user, db.get_db(), body.get("code"))
     return reply(res, ("stock.schemes.copied", "", {"count": res[0].get("copied")}))
+
+
+# ---- watch orders -------------------------------------------------------------------
+
+@bp.get("/orders")
+@stock_access
+def orders_page():
+    return render_template("stock/orders.html", stk=svc.me(g.user, db.get_db()))
+
+
+@bp.get("/orders/<int:oid>")
+@stock_access
+def order_page(oid):
+    return render_template("stock/order.html", stk=svc.me(g.user, db.get_db()), oid=oid)
+
+
+@bp.get("/orders/<int:oid>/file")
+@stock_access
+def order_file(oid):
+    text, name = osvc.order_file(g.user, db.get_db(), oid, request.args.get("only") == "1")
+    if text is None:
+        abort(404)
+    return Response(text, mimetype="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+
+@bp.get("/api/orders")
+@stock_access
+def api_orders():
+    return jsonify(osvc.listing(g.user, db.get_db()))
+
+
+@bp.post("/api/orders")
+@stock_access
+def api_order_upload():
+    f = request.files.get("file")
+    data = f.read() if f else b""
+    res = osvc.create(g.user, db.get_db(), request.form.get("store") or None, f.filename if f else "", data)
+    return reply(res, ("stock.order.upload", str(res[0].get("id") or ""), {"file": (f.filename if f else "")[:80]}))
+
+
+@bp.get("/api/orders/<int:oid>")
+@stock_access
+def api_order(oid):
+    return reply(osvc.detail(g.user, db.get_db(), oid))
+
+
+@bp.post("/api/orders/<int:oid>")
+@stock_access
+def api_order_act(oid):
+    body = request.get_json(silent=True) or {}
+    return reply(osvc.act(g.user, db.get_db(), oid, body), (f"stock.order.{body.get('action')}", str(oid)))
+
+
+@bp.post("/api/order-settings")
+@stock_access
+def api_order_settings():
+    return reply(osvc.save_settings(g.user, db.get_db(), request.get_json(silent=True)), ("stock.order.settings", ""))
+
+
+@bp.post("/api/alignment")
+@stock_access
+def api_alignment():
+    f = request.files.get("file")
+    res = osvc.upload_alignment(g.user, db.get_db(), f.filename if f else "", f.read() if f else b"")
+    return reply(res, ("stock.alignment.upload", res[0].get("date") or ""))
+
+
+@bp.post("/api/arrivals")
+@stock_access
+def api_arrivals():
+    return reply(osvc.dismiss_arrival(g.user, db.get_db(), request.get_json(silent=True)), ("stock.arrival.reviewed", ""))

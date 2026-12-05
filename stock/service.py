@@ -22,6 +22,7 @@ from .incentives import DEFAULT_SCHEMES, KINDS as SCHEME_KINDS, STATUSES, TITAN_
 from .incentives import now_iso
 from .parse import parse as parse_file
 from .reports import MAX_ROWS, rows_hash, slim
+from .reorder import suggest as reorder_suggest
 
 # Attendance store -> the Titan stores it runs.
 TITAN_FOR = {"mall": ["mall", "fastrack"], "nirala": ["nirala"]}
@@ -110,6 +111,12 @@ def dashboard(user, conn):
             "matched": {k: v for k, v in d["matched"].items() if k in names}, "me": m}
 
 
+def reorder(user, conn):
+    """Re-order suggestions for the stores this login may see."""
+    m = me(user, conn)
+    return {**reorder_suggest(read_all(conn), m["stores"]), "me": m}
+
+
 # ---- uploads from the browser ------------------------------------------------------
 
 def upload(user, conn, body):
@@ -133,6 +140,9 @@ def upload(user, conn, body):
            "rows": slim(kind, rows)}
     doc["hash"] = rows_hash(doc["rows"])
     save_report(conn, store_id, kind, doc)
+    if kind == "stock":
+        from .order_service import track_stock
+        track_stock(conn, store_id, doc)
     return {"ok": True, "store": s["name"], "kind": kind, "rows": len(doc["rows"]), "reportDate": doc["reportDate"],
             "uploaded_at": doc["uploaded_at"]}, 200
 
@@ -338,4 +348,7 @@ def email_import(conn, body):
            "source": {"from": sender[:120], "email_date": email_date, "messageId": message_id},
            "hash": h, "rows": slim_rows}
     save_report(conn, store_id, kind, doc)
+    if kind == "stock":
+        from .order_service import track_stock
+        track_stock(conn, store_id, doc)
     return done("saved", kind=kind, store=s["name"], rows=len(slim_rows), report_date=doc["reportDate"])

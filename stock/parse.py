@@ -230,7 +230,11 @@ def parse(data):
             rows.append({"sku": sku, "site": num(g(r, "INVENTORY AT SITE")), "transit": num(g(r, "INVENTORY AT TRANSIT")),
                          "shelf_age": None if age is None or age == "" else num(age),
                          "status": clean(g(r, "PRODUCT STATUS")), "best_buy": clean(g(r, "EOSS-BEST BUY")) or "NORMAL",
-                         "pmr": clean(g(r, "PMR STATUS")), "sale_rate": num(g(r, "SALE RATE"))})
+                         "pmr": clean(g(r, "PMR STATUS")), "sale_rate": num(g(r, "SALE RATE")),
+                         # For re-order suggestions: Titan's target stock, whether Titan still replenishes it, and what it is.
+                         "buffer": num(g(r, "BUFFER SIZE")), "validity": clean(g(r, "VALIDITY_STATE")),
+                         "desc": clean(g(r, "SKU DESCRIPTION"))[:80], "brand": clean(g(r, "BRAND")),
+                         "band": clean(g(r, "PRICE BAND")), "replen": num(g(r, "REPLENISHMENT TIME"))})
     else:
         for r in body:
             sku = clean(g(r, "ITEMNUMBER"))

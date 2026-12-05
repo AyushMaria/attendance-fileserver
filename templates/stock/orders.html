@@ -1,0 +1,134 @@
+{% extends "stock/_base.html" %}
+{% block title %}Watch orders · Stock · Attendance{% endblock %}
+{% block stock %}
+  <div>
+    <div class="topbar"><h1>Watch orders</h1><nav class="nav"><a href="{{ url_for('stock.dashboard') }}">← Stock dashboard</a></nav></div>
+    <p class="muted" style="font-size:15px;margin:6px 0 0">Titan proposals, owner approval, and what has arrived.</p>
+  </div>
+
+  {% if stk.can_upload %}
+  <div class="card" id="newCard">
+    <h2>New order</h2>
+    <p class="note" style="margin:0 0 10px">Download Titan's proposal, fill <b>ApprovedQuantity</b> for the watches you want and keep every other line as it is. Upload it here. An owner approves before you email it to Titan's CFA.</p>
+    <div class="pills" id="upStores" style="margin:0 0 10px"></div>
+    <div class="field"><input id="upFile" type="file" accept=".csv,.xlsx,.xls"></div>
+    <div class="actions"><button class="primary" id="upGo" disabled>Upload proposal</button><span id="upMsg" class="muted"></span></div>
+  </div>
+  {% endif %}
+
+  <div id="lists"></div>
+
+  <div class="card" id="arrCard" hidden>
+    <h2>Arrived with no order on record</h2>
+    <p class="note" style="margin:0 0 8px">These appeared in closing stock but weren't on any order in the app. Check each one, then mark it reviewed.</p>
+    <div class="olist" id="arrivals"></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card" id="alCard">
+      <h2>Weekly alignment report</h2>
+      <p class="note" id="alInfo" style="margin:0 0 10px"></p>
+      {% if stk.can_upload %}
+      <div class="field"><input id="alFile" type="file" accept=".xlsb,.xlsx"></div>
+      <div class="actions"><button class="primary" id="alGo" disabled>Upload</button><span id="alMsg" class="muted"></span></div>
+      <p class="note">Nikhil's West 2 merchandise alignment report, as he sends it. It covers all three stores and takes up to half a minute.</p>
+      {% endif %}
+    </div>
+    {% if stk.is_owner %}
+    <div class="card" id="setCard">
+      <h2>Order settings</h2>
+      <div id="budgets"></div>
+      <div class="field"><label for="newShare">Budget share for new designs (%)</label><input id="newShare" type="number" min="0" max="50" step="1"></div>
+      <div class="field"><label for="lateDays">Late after (days)</label><input id="lateDays" type="number" min="1" max="60" step="1"></div>
+      <div class="actions"><button class="primary" id="setGo">Save</button><span id="setMsg" class="muted"></span></div>
+    </div>
+    {% endif %}
+  </div>
+{% endblock %}
+{% block stock_scripts %}
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr=v=>{const a=Math.abs(v||0);if(a>=1e7)return '₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return '₹'+(a/1e5).toFixed(2)+' L';return '₹'+Math.round(a).toLocaleString('en-IN');};
+const day=s=>s?new Date(String(s).slice(0,10)+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'}):'';
+const when=s=>s?new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+const STATUS={pending:'Waiting for approval',returned:'Sent back',approved:'Approved, email to CFA',in_transit:'On the way',received:'Received',closed:'Closed'};
+let D=null, upStore='';
+
+async function load(){
+  const r=await api('{{ url_for('stock.api_orders') }}'); if(!r.ok)return;
+  D=await r.json();
+  if(!upStore&&D.stores.length===1)upStore=D.stores[0].id;
+  draw();
+}
+function tag(o){
+  let t=`<span class="stat ${o.status}">${STATUS[o.status]||o.status}</span>`;
+  if(o.late)t+=` <span class="stat late">Late</span>`;
+  if(o.part)t+=` <span class="stat part">Part received</span>`;
+  return t;
+}
+function row(o){
+  const t=o.final_totals||(o.totals||{}).manager||{};
+  const sub=o.status==='pending'?`Manager ${inr(((o.totals||{}).manager||{}).cost)} · App ${inr(((o.totals||{}).app||{}).cost)} · Budget ${inr(o.budget)}`
+    :o.status==='in_transit'?`${o.received_pcs} of ${o.pcs} pcs in · sent ${day((o.sent||{}).at)}`
+    :`${t.pcs||0} pcs · ${inr(t.cost)}`;
+  return `<a class="orow" href="{{ url_for('stock.orders_page') }}/${o.id}"><div><b>${esc(o.store_name)}</b> · proposal ${day(o.quote_date)}<div class="muted small">by ${esc(o.by)} · ${when(o.created_at)}</div><div class="small">${sub}</div></div><div class="r">${tag(o)}</div></a>`;
+}
+function draw(){
+  if($('#upStores')){
+    $('#upStores').innerHTML=D.stores.length>1?D.stores.map(s=>`<button type="button" data-id="${s.id}" aria-pressed="${s.id===upStore}">${esc(s.name)}</button>`).join(''):'';
+    document.querySelectorAll('#upStores button').forEach(b=>b.onclick=()=>{upStore=b.dataset.id;draw();});
+    $('#upGo').disabled=!($('#upFile').files.length);
+  }
+  const groups=[['Waiting for approval',o=>o.status==='pending'],['Approved: email to Titan CFA',o=>o.status==='approved'],
+    ['On the way',o=>o.status==='in_transit'],['Sent back',o=>o.status==='returned'],['Done',o=>o.status==='received'||o.status==='closed']];
+  $('#lists').innerHTML=groups.map(([title,f])=>{const L=D.orders.filter(f);if(!L.length)return '';
+    const lim=title==='Done'?L.slice(0,20):L;
+    return `<div class="card"><h2>${title} <span class="tag">${L.length}</span></h2><div class="olist">${lim.map(row).join('')}</div></div>`;}).join('')
+    ||'<div class="card"><p class="muted" style="margin:0">No orders yet.</p></div>';
+  const A=D.arrivals||[];
+  $('#arrCard').hidden=!A.length;
+  $('#arrivals').innerHTML=A.map(a=>`<div class="orow"><div><b>${esc(a.sku)}</b> <span class="muted">${esc(a.brand)} · ${esc(a.store_name)}</span><div class="small">${a.qty} pc${a.qty==1?'':'s'} on ${day(a.date)}${a.hint?` · <span class="why2">${esc(a.hint)}</span>`:''}</div></div>${D.me.can_upload?`<div class="r"><button class="link" data-a="${esc(a.id)}">Mark reviewed</button></div>`:''}</div>`).join('');
+  document.querySelectorAll('#arrivals [data-a]').forEach(b=>b.onclick=async()=>{b.disabled=true;await api('{{ url_for('stock.api_arrivals') }}',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:b.dataset.a})});load();});
+  const al=D.alignment;
+  $('#alInfo').textContent=al&&al.date?`Loaded: report of ${day(al.date)}, uploaded ${when(al.uploaded_at)} by ${al.by}.`:'Not uploaded yet. Without it the app can\'t see display gaps.';
+  if($('#setCard')){
+    const s=D.settings;
+    $('#budgets').innerHTML=D.stores.map(st=>`<div class="field"><label for="b_${st.id}">Budget per order, ${esc(st.name)} (₹, Titan's billed price)</label><input id="b_${st.id}" type="number" min="0" step="10000" value="${s.budget[st.id]||0}"></div>`).join('');
+    $('#newShare').value=Math.round(s.new_share*100); $('#lateDays').value=s.late_days;
+  }
+}
+if($('#upFile')){
+  $('#upFile').onchange=()=>{$('#upGo').disabled=!$('#upFile').files.length;$('#upMsg').textContent='';};
+  $('#upGo').onclick=async()=>{
+    const f=$('#upFile').files[0]; if(!f)return;
+    const fd=new FormData(); fd.append('file',f); if(upStore)fd.append('store',upStore);
+    $('#upGo').disabled=true; $('#upMsg').textContent='Checking the proposal…';
+    const r=await api('{{ url_for('stock.api_order_upload') }}',{method:'POST',body:fd}); const b=await r.json();
+    if(!r.ok){$('#upMsg').innerHTML=`<span class="err">${esc(b.error||'Upload failed.')}</span>`;$('#upGo').disabled=false;return;}
+    location.href='{{ url_for('stock.orders_page') }}/'+b.id;
+  };
+}
+if($('#alFile')){
+  $('#alFile').onchange=()=>{$('#alGo').disabled=!$('#alFile').files.length;$('#alMsg').textContent='';};
+  $('#alGo').onclick=async()=>{
+    const f=$('#alFile').files[0]; if(!f)return;
+    const fd=new FormData(); fd.append('file',f);
+    $('#alGo').disabled=true; $('#alMsg').textContent='Reading the report, this can take half a minute…';
+    const r=await api('{{ url_for('stock.api_alignment') }}',{method:'POST',body:fd}); const b=await r.json();
+    $('#alGo').disabled=false;
+    if(!r.ok){$('#alMsg').innerHTML=`<span class="err">${esc(b.error||'Upload failed.')}</span>`;return;}
+    $('#alMsg').textContent=`Done: report of ${day(b.date)}.`; load();
+  };
+}
+if($('#setGo')){
+  $('#setGo').onclick=async()=>{
+    const budget={}; D.stores.forEach(s=>budget[s.id]=Number($('#b_'+s.id).value||0));
+    const r=await api('{{ url_for('stock.api_order_settings') }}',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({budget,new_share:Number($('#newShare').value||0)/100,late_days:Number($('#lateDays').value||10)})});
+    const b=await r.json(); $('#setMsg').textContent=r.ok?'Saved.':(b.error||'Could not save.');
+  };
+}
+load();
+</script>
+{% endblock %}

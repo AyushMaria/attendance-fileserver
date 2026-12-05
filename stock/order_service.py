@@ -1,0 +1,544 @@
+"""Watch orders: storage, the approval flow, the file for Titan's CFA and delivery tracking.
+
+The flow:
+  1. A manager uploads Titan's proposal with Approved Quantity filled for what they want.
+     The app makes its own pick from the same proposal and compares (stock/orders.py).
+     Status: pending.
+  2. An owner approves the manager's version, the app's, or a line-by-line mix, or sends it back
+     with a note (returned).                                    Status: approved / returned.
+  3. The manager downloads the approved file, emails it to Titan's CFA and marks it sent.
+                                                                Status: in_transit.
+  4. Each new closing stock report is compared with the previous one. Pieces that appeared
+     (allowing for that day's sales) are ticked off against open orders, oldest first. Anything
+     that appeared with no open order is listed for review, marked as a likely transfer when the
+     same design left our other store. Managers can also set received quantities by hand and close
+     what Titan didn't supply.                                  Status: received / closed.
+  Orders still not fully in after `late_days` are shown as late.
+"""
+
+import json
+from datetime import date, datetime, timedelta, timezone
+
+from . import orders as O
+from .alignment import parse_alignment
+from .compute import STORES, keys
+from .incentives import now_iso
+from .quote import build_file, parse_quote
+
+OPEN = ("approved", "in_transit")
+ARRIVALS_KEEP = 300
+
+
+def _svc():
+    from . import service
+    return service
+
+
+def _store_name(sid):
+    return next((s["name"] for s in STORES if s["id"] == sid), sid)
+
+
+def _today():
+    return (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).date().isoformat()
+
+
+def get_settings(conn):
+    return O.settings(_svc().kv_get(conn, "order_settings"))
+
+
+def save_settings(user, conn, body):
+    if user["role"] != "owner":
+        return {"error": "Only an owner can change order settings."}, 403
+    body = body if isinstance(body, dict) else {}
+    cur = _svc().kv_get(conn, "order_settings") or {}
+    budget = dict(cur.get("budget") or {})
+    for sid, v in (body.get("budget") or {}).items():
+        if sid in O.DEFAULTS["budget"]:
+            try:
+                n = float(v)
+            except (TypeError, ValueError):
+                return {"error": "Budgets must be numbers."}, 400
+            if n < 0 or n > 10_000_000:
+                return {"error": "Budget out of range."}, 400
+            budget[sid] = round(n)
+    cur["budget"] = budget
+    if "new_share" in body:
+        try:
+            cur["new_share"] = min(max(float(body["new_share"]), 0), 0.5)
+        except (TypeError, ValueError):
+            return {"error": "New-design share must be a number."}, 400
+    if "late_days" in body:
+        try:
+            cur["late_days"] = int(min(max(int(body["late_days"]), 1), 60))
+        except (TypeError, ValueError):
+            return {"error": "Late after must be a number of days."}, 400
+    _svc().kv_set(conn, "order_settings", cur)
+    return {"ok": True, "settings": O.settings(cur)}, 200
+
+
+# ---- reading and writing orders -----------------------------------------------------------
+
+def _load(conn, oid):
+    row = conn.execute("SELECT id, store, status, created_at, created_by, doc FROM stock_orders WHERE id=?",
+                       (oid,)).fetchone()
+    if not row:
+        return None
+    return {"id": row["id"], "store": row["store"], "status": row["status"], "created_at": row["created_at"],
+            "created_by": row["created_by"], "doc": json.loads(row["doc"])}
+
+
+def _save(conn, o):
+    conn.execute("UPDATE stock_orders SET status=?, doc=? WHERE id=?",
+                 (o["status"], json.dumps(o["doc"], ensure_ascii=False, separators=(",", ":")), o["id"]))
+
+
+def _event(o, user, what, **extra):
+    o["doc"].setdefault("events", []).append({"at": now_iso(), "by": user["display_name"] if user else "App",
+                                              "what": what, **extra})
+
+
+def _open_orders(conn, store_id, statuses=OPEN):
+    q = "SELECT id FROM stock_orders WHERE store=? AND status IN (%s) ORDER BY id" % ",".join("?" * len(statuses))
+    return [_load(conn, r["id"]) for r in conn.execute(q, (store_id, *statuses))]
+
+
+def _remaining(o):
+    """{row index: pieces still to come} for an order's chosen lines that are not closed."""
+    d = o["doc"]
+    final, recv, closed = d.get("final") or {}, d.get("received") or {}, set(d.get("closed") or [])
+    out = {}
+    for i, q in final.items():
+        if i in closed:
+            continue
+        left = q - (recv.get(i) or 0)
+        if left > 0:
+            out[i] = left
+    return out
+
+
+def on_order(conn, store_id, since=None):
+    """{sku key: pieces} still coming on approved and sent orders (optionally only those sent after `since`)."""
+    total, newer = {}, {}
+    for o in _open_orders(conn, store_id):
+        d = o["doc"]
+        sent = ((d.get("sent") or {}).get("at") or d.get("decision", {}).get("at") or o["created_at"])[:10]
+        lines = {str(ln["i"]): ln for ln in d["lines"]}
+        for i, left in _remaining(o).items():
+            ln = lines.get(i)
+            if not ln:
+                continue
+            k = keys(ln["sku"])[0]
+            total[k] = total.get(k, 0) + left
+            if since is None or sent > since:
+                newer[k] = newer.get(k, 0) + left
+    return total, newer
+
+
+def _state(o, cfg):
+    """What a list or a badge needs: late, part received, counts and money."""
+    d, st = o["doc"], o["status"]
+    final = d.get("final") or {}
+    recv = d.get("received") or {}
+    pcs = sum(final.values())
+    got = sum(min(recv.get(i) or 0, q) for i, q in final.items())
+    late = False
+    if st == "in_transit":
+        sent = (d.get("sent") or {}).get("at", "")[:10]
+        if sent and (date.fromisoformat(_today()) - date.fromisoformat(sent)).days > cfg["late_days"]:
+            late = True
+    return {"pcs": pcs, "received_pcs": got, "late": late, "part": st == "in_transit" and got > 0}
+
+
+def _summary(o, cfg):
+    d = o["doc"]
+    return {"id": o["id"], "store": o["store"], "store_name": _store_name(o["store"]), "status": o["status"],
+            "created_at": o["created_at"], "by": d.get("by_name"), "quote_date": d.get("quote_date"),
+            "quote_nos": d.get("quote_nos"), "totals": d.get("totals"), "budget": d.get("budget"),
+            "final_totals": d.get("final_totals"), "decision": d.get("decision"), "sent": d.get("sent"),
+            **_state(o, cfg)}
+
+
+# ---- 1. upload ------------------------------------------------------------------------------
+
+def create(user, conn, store_id, filename, data):
+    svc = _svc()
+    if not data:
+        return {"error": "Choose the proposal file."}, 400
+    q = parse_quote(data)
+    if q.get("error"):
+        return {"error": q["error"]}, 400
+    store_id = store_id or q["store"]
+    if q["store"] and store_id != q["store"]:
+        return {"error": f"This proposal is for {_store_name(q['store'])} ({q['store_code']}), not {_store_name(store_id)}."}, 400
+    if not store_id or not svc.can_upload(user, conn, store_id):
+        return {"error": "You can't place orders for that store."}, 403
+    if not any(ln["approved"] for ln in q["lines"]):
+        return {"error": "No Approved Quantity is filled in. Fill it for the watches you want, keep every other "
+                         "line as it is, and upload again."}, 400
+    cfg = get_settings(conn)
+    alignment = svc.kv_get(conn, "alignment") or {}
+    total, newer = on_order(conn, store_id, since=alignment.get("date"))
+    reports = svc.read_all(conn)
+    ctx = O.context(store_id, reports, alignment, total, cfg, newer)
+    budget = cfg["budget"].get(store_id, 0)
+    picks, facts, _ = O.shortlist(q["lines"], ctx, budget)
+    rows = O.compare(q["lines"], picks, facts, ctx)
+    sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
+    doc = {
+        "filename": str(filename or "")[:120], "header": q["header"], "rows": q["rows"],
+        "lines": [{k: ln[k] for k in ("i", "sku", "brand", "qty", "approved", "mrp", "cost")} for ln in q["lines"]],
+        "quote_nos": q["quote_nos"], "quote_date": q["date"], "by_name": user["display_name"],
+        "budget": budget, "app": {str(i): p["qty"] for i, p in picks.items()}, "compare": rows,
+        "totals": {"manager": O.totals(rows, "manager"), "app": O.totals(rows, "app"),
+                   "offered": {"lines": len(q["lines"]), "pcs": sum(ln["qty"] for ln in q["lines"]),
+                               "cost": round(sum(ln["qty"] * ln["cost"] for ln in q["lines"]), 2)}},
+        "basis": {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,
+                  "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"]},
+        "events": [],
+    }
+    cur = conn.execute("INSERT INTO stock_orders (store, status, created_at, created_by, doc) VALUES (?,?,?,?,?)",
+                       (store_id, "pending", now_iso(), user["id"], "{}"))
+    o = {"id": cur.lastrowid, "store": store_id, "status": "pending", "doc": doc}
+    _event(o, user, "Uploaded the proposal with their picks")
+    _save(conn, o)
+    return {"ok": True, "id": o["id"]}, 200
+
+
+# ---- listing and reading ----------------------------------------------------------------------
+
+def _visible(user, conn, o):
+    return o and o["store"] in _svc().titan_stores(user, conn)
+
+
+def listing(user, conn):
+    svc = _svc()
+    m = svc.me(user, conn)
+    cfg = get_settings(conn)
+    out = []
+    if m["stores"]:
+        q = "SELECT id FROM stock_orders WHERE store IN (%s) AND status!='cancelled' ORDER BY id DESC LIMIT 200" \
+            % ",".join("?" * len(m["stores"]))
+        out = [_summary(_load(conn, r["id"]), cfg) for r in conn.execute(q, m["stores"])]
+    al = svc.kv_get(conn, "alignment") or {}
+    arrivals = [a for a in (svc.kv_get(conn, "arrivals") or []) if a["store"] in m["stores"] and a.get("status") == "open"]
+    return {"me": m, "orders": out, "settings": cfg,
+            "stores": [{"id": s["id"], "name": s["name"]} for s in STORES if s["id"] in m["stores"]],
+            "alignment": {"date": al.get("date"), "uploaded_at": al.get("uploaded_at"), "by": al.get("by")} if al else None,
+            "arrivals": arrivals[:100],
+            "pending": sum(1 for o in out if o["status"] == "pending")}
+
+
+def pending_info(user, conn):
+    """For the owner's dashboard banner: orders waiting for approval, and whether any has waited over a day."""
+    if user["role"] != "owner":
+        return None
+    rows = conn.execute("SELECT created_at FROM stock_orders WHERE status='pending'").fetchall()
+    if not rows:
+        return None
+    oldest = min(r["created_at"] for r in rows)
+    waited = datetime.now(timezone.utc) - datetime.fromisoformat(oldest.replace("Z", "+00:00"))
+    return {"count": len(rows), "overdue": waited > timedelta(days=1)}
+
+
+def detail(user, conn, oid):
+    o = _load(conn, oid)
+    if not _visible(user, conn, o):
+        return {"error": "Order not found."}, 404
+    svc = _svc()
+    cfg = get_settings(conn)
+    d = o["doc"]
+    m = svc.me(user, conn)
+    lines = {str(ln["i"]): ln for ln in d["lines"]}
+    recv, closed = d.get("received") or {}, set(d.get("closed") or [])
+    tracking = []
+    for i, q in (d.get("final") or {}).items():
+        ln = lines.get(i, {})
+        r = recv.get(i) or 0
+        tracking.append({"i": int(i), "sku": ln.get("sku"), "brand": ln.get("brand"), "qty": q, "received": r,
+                         "mrp": ln.get("mrp"), "cost": ln.get("cost"),
+                         "status": "not_supplied" if i in closed and r < q else ("received" if r >= q else ("part" if r else "waiting"))})
+    tracking.sort(key=lambda t: ["waiting", "part", "not_supplied", "received"].index(t["status"]))
+    is_mgr = svc.can_upload(user, conn, o["store"])
+    return {"ok": True, "me": m, "order": {
+        **_summary(o, cfg), "compare": d.get("compare"), "basis": d.get("basis"), "events": d.get("events"),
+        "final": d.get("final"), "tracking": tracking, "filename": d.get("filename"),
+        "can_decide": m["is_owner"] and o["status"] == "pending",
+        "can_send": is_mgr and o["status"] == "approved",
+        "can_receive": is_mgr and o["status"] == "in_transit",
+        "can_cancel": (m["is_owner"] or (is_mgr and o["created_by"] == user["id"])) and o["status"] in ("pending", "returned", "approved"),
+        "has_file": o["status"] in ("approved", "in_transit", "received", "closed"),
+    }}, 200
+
+
+# ---- 2-4. actions -----------------------------------------------------------------------------
+
+def _final_totals(o):
+    d = o["doc"]
+    lines = {str(ln["i"]): ln for ln in d["lines"]}
+    fin = d.get("final") or {}
+    return {"lines": len(fin), "pcs": sum(fin.values()),
+            "cost": round(sum(q * lines[i]["cost"] for i, q in fin.items() if i in lines), 2),
+            "mrp": round(sum(q * lines[i]["mrp"] for i, q in fin.items() if i in lines), 2)}
+
+
+def act(user, conn, oid, body):
+    o = _load(conn, oid)
+    if not _visible(user, conn, o):
+        return {"error": "Order not found."}, 404
+    svc = _svc()
+    body = body if isinstance(body, dict) else {}
+    action = body.get("action")
+    d = o["doc"]
+    is_owner = user["role"] == "owner"
+    is_mgr = svc.can_upload(user, conn, o["store"])
+    note = str(body.get("note") or "").strip()[:500]
+    offered = {str(ln["i"]): ln["qty"] for ln in d["lines"]}
+
+    if action in ("approve", "return"):
+        if not is_owner:
+            return {"error": "Only an owner can approve orders."}, 403
+        if o["status"] != "pending":
+            return {"error": "This order has already been decided."}, 409
+        if action == "return":
+            if not note:
+                return {"error": "Add a note for the manager saying what to change."}, 400
+            o["status"] = "returned"
+            d["decision"] = {"by": user["display_name"], "at": now_iso(), "mode": "returned", "note": note}
+            _event(o, user, "Sent back to the manager", note=note)
+        else:
+            mode = body.get("mode")
+            if mode == "manager":
+                final = {str(ln["i"]): ln["approved"] for ln in d["lines"] if ln["approved"]}
+            elif mode == "app":
+                final = dict(d.get("app") or {})
+            elif mode == "custom":
+                final = {}
+                for i, q in (body.get("lines") or {}).items():
+                    i = str(i)
+                    try:
+                        q = float(q)
+                    except (TypeError, ValueError):
+                        return {"error": "Quantities must be numbers."}, 400
+                    if i not in offered or q < 0 or q > max(offered[i], 1) * 5:
+                        return {"error": "A quantity doesn't match the proposal."}, 400
+                    if q:
+                        final[i] = q
+            else:
+                return {"error": "Choose whose version to approve."}, 400
+            if not final:
+                return {"error": "Nothing is chosen to order."}, 400
+            d["final"] = final
+            o["status"] = "approved"
+            d["decision"] = {"by": user["display_name"], "at": now_iso(), "mode": mode, "note": note}
+            d["final_totals"] = _final_totals(o)
+            label = {"manager": "the manager's version", "app": "the app's version", "custom": "a mix, line by line"}[mode]
+            _event(o, user, f"Approved {label}", note=note, pcs=d["final_totals"]["pcs"], cost=d["final_totals"]["cost"])
+    elif action == "sent":
+        if not is_mgr:
+            return {"error": "Only the store's manager or an owner can do this."}, 403
+        if o["status"] != "approved":
+            return {"error": "Only an approved order can be marked sent."}, 409
+        o["status"] = "in_transit"
+        d["sent"] = {"by": user["display_name"], "at": now_iso()}
+        _event(o, user, "Emailed to Titan's CFA")
+    elif action == "receive":
+        if not is_mgr:
+            return {"error": "Only the store's manager or an owner can do this."}, 403
+        if o["status"] != "in_transit":
+            return {"error": "Only an order on its way can be received."}, 409
+        recv = d.setdefault("received", {})
+        fin = d.get("final") or {}
+        changed = 0
+        for i, q in (body.get("lines") or {}).items():
+            i = str(i)
+            if i not in fin:
+                return {"error": "That line isn't on the order."}, 400
+            try:
+                q = float(q)
+            except (TypeError, ValueError):
+                return {"error": "Quantities must be numbers."}, 400
+            q = min(max(q, 0), fin[i])
+            if q != (recv.get(i) or 0):
+                recv[i] = q
+                changed += 1
+        if body.get("all"):
+            for i, q in fin.items():
+                if (recv.get(i) or 0) < q:
+                    recv[i] = q
+                    changed += 1
+        _event(o, user, "Updated what arrived", lines=changed)
+        _finish_if_done(o, user)
+    elif action == "close":
+        if not is_mgr:
+            return {"error": "Only the store's manager or an owner can do this."}, 403
+        if o["status"] != "in_transit":
+            return {"error": "Only an order on its way can be closed."}, 409
+        left = _remaining(o)
+        d["closed"] = sorted(set(d.get("closed") or []) | set(left))
+        _event(o, user, "Closed the rest as not supplied", lines=len(left), pcs=sum(left.values()))
+        _finish_if_done(o, user)
+    elif action == "cancel":
+        if not (is_owner or (is_mgr and o["created_by"] == user["id"])):
+            return {"error": "You can't cancel this order."}, 403
+        if o["status"] not in ("pending", "returned", "approved"):
+            return {"error": "An order already sent to Titan can't be cancelled here."}, 409
+        o["status"] = "cancelled"
+        _event(o, user, "Cancelled", note=note)
+    else:
+        return {"error": "Unknown action."}, 400
+    _save(conn, o)
+    return {"ok": True, "status": o["status"]}, 200
+
+
+def _finish_if_done(o, user):
+    if o["status"] == "in_transit" and not _remaining(o):
+        d = o["doc"]
+        short = any((d.get("received") or {}).get(i, 0) < q for i, q in (d.get("final") or {}).items())
+        o["status"] = "closed" if short else "received"
+        _event(o, user, "All in" if not short else "Closed with lines not supplied")
+
+
+def order_file(user, conn, oid, only_chosen=False):
+    o = _load(conn, oid)
+    if not _visible(user, conn, o):
+        return None, None
+    if o["status"] not in ("approved", "in_transit", "received", "closed"):
+        return None, None
+    d = o["doc"]
+    final = {int(i): q for i, q in (d.get("final") or {}).items()}
+    text = build_file(d["header"], d["rows"], final, only_chosen)
+    name = f"Proposal_{_store_name(o['store']).replace(' ', '-')}_{(d.get('quote_date') or '')}_approved.csv"
+    return text, name
+
+
+# ---- the weekly alignment report --------------------------------------------------------------
+
+def upload_alignment(user, conn, filename, data):
+    svc = _svc()
+    if not svc.me(user, conn)["can_upload"]:
+        return {"error": "You can't upload reports."}, 403
+    if not data:
+        return {"error": "Choose the alignment report."}, 400
+    a = parse_alignment(data, filename)
+    if a.get("error"):
+        return {"error": a["error"]}, 400
+    prev = svc.kv_get(conn, "alignment") or {}
+    if prev.get("date") and a["date"] < prev["date"]:
+        return {"error": f"An older report than the one loaded ({prev['date']})."}, 400
+    a.update({"uploaded_at": now_iso(), "by": user["display_name"], "filename": str(filename or "")[:120]})
+    svc.kv_set(conn, "alignment", a)
+    return {"ok": True, "date": a["date"], "stores": {k: len(v["groups"]) for k, v in a["stores"].items()},
+            "designs": len(a["skus"])}, 200
+
+
+# ---- delivery tracking from closing stock -------------------------------------------------------
+
+def _qty_by_key(rows):
+    m = {}
+    for r in rows or []:
+        k = keys(r.get("sku"))[0] if r.get("sku") else None
+        if k:
+            m[k] = m.get(k, 0) + float(r.get("qty") or 0)
+    return m
+
+
+def track_stock(conn, store_id, doc):
+    """Called after a closing stock report is saved (browser upload or email import)."""
+    svc = _svc()
+    new_date = str(doc.get("reportDate") or "")[:10] or _today()
+    snap_key = f"stock_snap:{store_id}"
+    snap = svc.kv_get(conn, snap_key)
+    new_qty = _qty_by_key(doc.get("rows"))
+    if not snap or new_date < snap["date"]:
+        if not snap:
+            svc.kv_set(conn, snap_key, {"date": new_date, "qty": new_qty})
+        return {"tracked": False}
+    if new_date == snap["date"]:
+        svc.kv_set(conn, snap_key, {"date": new_date, "qty": new_qty})   # a corrected report for the same day
+        return {"tracked": False}
+
+    # Sales between the two reports (returns are negative), so a piece that arrived and sold is still seen.
+    sold = {}
+    for r in ((svc.read_report(conn, store_id, "sales") or {}).get("rows")) or []:
+        d = str(r.get("date") or "")[:10]
+        if snap["date"] < d <= new_date and r.get("sku"):
+            k = keys(r["sku"])[0]
+            sold[k] = sold.get(k, 0) + float(r.get("qty") or 0)
+    old = snap["qty"]
+    came, left = {}, {}
+    for k in set(old) | set(new_qty) | set(sold):
+        delta = new_qty.get(k, 0) - old.get(k, 0) + sold.get(k, 0)
+        if delta > 0:
+            came[k] = delta
+        elif delta < 0:
+            left[k] = -delta
+
+    # Tick arrivals off open orders, oldest first.
+    matched = 0
+    for o in _open_orders(conn, store_id, ("in_transit",)):
+        d = o["doc"]
+        lines = {str(ln["i"]): ln for ln in d["lines"]}
+        recv = d.setdefault("received", {})
+        hit = 0
+        for i, need in _remaining(o).items():
+            ln = lines.get(i)
+            if not ln:
+                continue
+            for k in keys(ln["sku"]):
+                if came.get(k, 0) > 0:
+                    take = min(came[k], need)
+                    recv[i] = (recv.get(i) or 0) + take
+                    came[k] -= take
+                    hit += take
+                    matched += take
+                    break
+        if hit:
+            _event(o, None, f"Closing stock of {new_date} shows {hit:g} piece(s) arrived")
+            _finish_if_done(o, None)
+            _save(conn, o)
+
+    # Whatever is left arrived with no order on record.
+    drops = svc.kv_get(conn, "stock_drops") or {}
+    stock_rows = {keys(r.get("sku"))[0]: r for r in doc.get("rows") or [] if r.get("sku")}
+    arrivals = svc.kv_get(conn, "arrivals") or []
+    new_items = 0
+    for k, q in came.items():
+        if q <= 0:
+            continue
+        hint = ""
+        for other, dd in drops.items():
+            if other == store_id or not dd.get("date"):
+                continue
+            if abs((date.fromisoformat(dd["date"]) - date.fromisoformat(new_date)).days) <= 3 and dd["keys"].get(k):
+                hint = f"Likely a transfer from {_store_name(other)}"
+        r = stock_rows.get(k) or {}
+        arrivals.insert(0, {"id": f"{store_id}-{new_date}-{k}", "store": store_id, "store_name": _store_name(store_id),
+                            "date": new_date, "sku": r.get("sku") or k, "desc": r.get("desc") or "",
+                            "brand": r.get("brand") or "", "qty": q, "hint": hint, "status": "open"})
+        new_items += 1
+    seen, kept = set(), []
+    for a in arrivals:
+        if a["id"] not in seen:
+            seen.add(a["id"])
+            kept.append(a)
+    svc.kv_set(conn, "arrivals", kept[:ARRIVALS_KEEP])
+    drops[store_id] = {"date": new_date, "keys": left}
+    svc.kv_set(conn, "stock_drops", drops)
+    svc.kv_set(conn, snap_key, {"date": new_date, "qty": new_qty})
+    return {"tracked": True, "matched": matched, "unrecorded": new_items}
+
+
+def dismiss_arrival(user, conn, body):
+    svc = _svc()
+    aid = str((body or {}).get("id") or "")
+    arrivals = svc.kv_get(conn, "arrivals") or []
+    a = next((x for x in arrivals if x["id"] == aid), None)
+    if not a or a["store"] not in svc.titan_stores(user, conn):
+        return {"error": "Not found."}, 404
+    if not svc.can_upload(user, conn, a["store"]):
+        return {"error": "You can't change this."}, 403
+    a["status"] = "reviewed"
+    a["reviewed_by"] = user["display_name"]
+    a["note"] = str((body or {}).get("note") or "")[:200]
+    svc.kv_set(conn, "arrivals", arrivals)
+    return {"ok": True}, 200
