@@ -1,0 +1,251 @@
+"""Watch orders: the app's own pick from a Titan proposal, and how it compares with the manager's.
+
+The manager uploads Titan's proposal with Approved Quantity filled for what they want. From the
+same proposal the app makes its own shortlist within the store's budget:
+
+  1. Leave out designs already in the store (unless they sell more than one a month), designs
+     already on order, and designs with no sale at either store in 90 days. New designs with no
+     history may take a small share of the budget, but only Titan's top ranks (Superhead, Head)
+     and only in display groups below 95% of Titan's norm.
+  2. Score = 2 x sales here (90 days) + sales at our other store(s) + a bonus when the display
+     group is below 95% full (bigger the emptier) + a small bonus for Titan's top ranks.
+  3. No more designs in a display group than its gap (norm - in store - on the way - on order),
+     unless the design is a proven seller here.
+  4. One piece per design, two if it sold 6 or more in 90 days.
+  5. Fill from the top of the ranking until the budget (at Titan's billed price) is spent.
+
+One-day bulk orders are left out of the sales counts, as on the re-order page. Every pick carries
+its reasons; every manager line the app would not have picked carries the flags that explain why.
+"""
+
+from .alignment import TOP_RANKS, lookup
+from .compute import keys
+from .reorder import BRANDS, _lookup, _n, _sales_index, _stock_index
+
+DEFAULTS = {
+    "budget": {"mall": 300000, "nirala": 300000, "fastrack": 100000},
+    "new_share": 0.10,      # of the budget, for designs with no sales history yet
+    "late_days": 10,        # an order still not fully in after this many days is late
+    "cover_months": 3,      # flag a brand when the store holds more than this many months of its sales
+    "proven": 3,            # sold this many here in 90 days: skip the display-group limit
+    "two_pieces": 6,        # sold this many here in 90 days: suggest two pieces
+}
+FILL_OK = 0.95
+OTHERS = {"mall": ["nirala"], "nirala": ["mall"], "fastrack": ["mall", "nirala"]}
+NAMES = {"mall": "Titan Mall", "nirala": "Titan Nirala", "fastrack": "Fastrack"}
+
+
+def settings(saved):
+    s = {**DEFAULTS, **(saved or {})}
+    s["budget"] = {**DEFAULTS["budget"], **((saved or {}).get("budget") or {})}
+    return s
+
+
+def _sold(idx, sku, which):
+    """Units sold for any spelling of the SKU, without a one-day bulk order."""
+    if not idx:
+        return 0.0
+    best = 0.0
+    for k in keys(sku):
+        v = idx[which].get(k, 0) - idx["bulk"].get(k, 0)
+        best = max(best, v)
+    return max(best, 0.0)
+
+
+def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
+    """Everything the shortlist needs about one store, built once per proposal.
+    on_order: {sku key: pieces} on open orders; new_on_order: the part ordered after the alignment
+    report was made (the report already counts older orders as on the way)."""
+    rep = reports.get(store_id) or {}
+    here, _, _, names = _sales_index(((rep.get("sales") or {}).get("rows")) or [])
+    others = []
+    for o in OTHERS.get(store_id, []):
+        idx = _sales_index((((reports.get(o) or {}).get("sales") or {}).get("rows")) or [])[0]
+        if idx:
+            others.append(idx)
+    stock_rows = ((rep.get("stock") or {}).get("rows")) or []
+    stock = _stock_index(stock_rows)
+    al = alignment or {}
+    groups = {g["dg"]: g for g in ((al.get("stores") or {}).get(store_id) or {}).get("groups") or []}
+
+    # Brand cover: pieces in store vs a month of sales, by Titan's brand code.
+    code_name = {**BRANDS, **(names or {})}
+    stock_by_name = {}
+    for r in stock_rows:
+        b = str(r.get("brand") or "").upper()
+        stock_by_name[b] = stock_by_name.get(b, 0) + _n(r.get("qty"))
+    sales90_by_name = {}
+    for k, q in (here or {}).get("s90", {}).items():
+        b = str(here["brand"].get(k, "")).upper()
+        sales90_by_name[b] = sales90_by_name.get(b, 0) + q
+    return {"store": store_id, "here": here, "others": others, "stock": stock, "groups": groups,
+            "skus": al.get("skus") or {}, "on_order": on_order or {}, "new_on_order": new_on_order or {}, "cfg": cfg,
+            "code_name": code_name, "stock_by_name": stock_by_name, "sales90_by_name": sales90_by_name,
+            "has_sales": bool(here), "has_alignment": bool(groups)}
+
+
+def _on_order(on_order, sku):
+    return max((on_order.get(k, 0) for k in keys(sku)), default=0)
+
+
+def describe(line, ctx):
+    """The facts about one proposal line that the pick and the flags use."""
+    sku = line["sku"]
+    s30, s90 = _sold(ctx["here"], sku, "s30"), _sold(ctx["here"], sku, "s90")
+    o90 = sum(_sold(idx, sku, "s90") for idx in ctx["others"])
+    st = _lookup(ctx["stock"], sku)
+    meta = lookup(ctx["skus"], sku) or ["", "", ""]
+    dg, rank, status = meta
+    g = ctx["groups"].get(dg) if dg else None
+    return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": _n((st or {}).get("qty")),
+            "desc": (st or {}).get("desc") or "", "on_order": _on_order(ctx["on_order"], sku),
+            "dg": dg, "rank": rank, "status": status,
+            "fill": g["fill"] if g else None, "norm": g["norm"] if g else None, "have": g["have"] if g else None}
+
+
+def _score(f):
+    s = 2 * f["s90"] + f["o90"]
+    if f["fill"] is not None and f["fill"] < FILL_OK:
+        s += 3 * (1 - f["fill"])
+    if f["rank"] == "SUPERHEAD":
+        s += 1
+    elif f["rank"] == "HEAD":
+        s += 0.5
+    return s
+
+
+def _pct(x):
+    return f"{round(x * 100)}%"
+
+
+def shortlist(lines, ctx, budget):
+    """{line index: {qty, reasons}} for the app's pick, plus the money it spends."""
+    cfg = ctx["cfg"]
+    other_name = " + ".join(NAMES[o] for o in OTHERS.get(ctx["store"], []))
+    facts = {ln["i"]: describe(ln, ctx) for ln in lines}
+    cands, fresh = [], []
+    for ln in lines:
+        f = facts[ln["i"]]
+        if f["on_order"] > 0:
+            continue
+        if f["site"] > 0 and f["s30"] <= 1:
+            continue
+        if f["s90"] + f["o90"] > 0:
+            cands.append(ln)
+        elif f["rank"] in TOP_RANKS and f["fill"] is not None and f["fill"] < FILL_OK:
+            fresh.append(ln)
+    order = lambda ln: (-_score(facts[ln["i"]]), -facts[ln["i"]]["s90"], ln["cost"])  # noqa: E731
+    cands.sort(key=order)
+    fresh.sort(key=order)
+
+    # Room left in each display group: Titan's norm minus what's in store, on the way and on order.
+    room = {}
+    for dg, g in ctx["groups"].items():
+        room[dg] = max(g["norm"] - g["have"], 0)
+    for k, q in ctx["new_on_order"].items():
+        meta = ctx["skus"].get(k)
+        if meta and meta[0] in room:
+            room[meta[0]] = max(room[meta[0]] - (1 if q else 0), 0)
+
+    picks, spent, spent_new = {}, 0.0, 0.0
+
+    def take(ln, is_new):
+        nonlocal spent, spent_new
+        f = facts[ln["i"]]
+        qty = 2 if f["s90"] >= cfg["two_pieces"] else 1
+        qty = min(qty, ln["qty"] or 1)
+        proven = f["s90"] >= cfg["proven"]
+        if f["dg"] in room and not proven and room[f["dg"]] < 1:
+            return
+        cost = ln["cost"] * qty
+        if spent + cost > budget and qty > 1:
+            qty, cost = 1, ln["cost"]
+        if spent + cost > budget:
+            return
+        if is_new and spent_new + cost > budget * cfg["new_share"]:
+            return
+        reasons = []
+        if f["s90"]:
+            reasons.append(f"Sold {f['s90']:g} here in 90 days")
+        if f["o90"]:
+            reasons.append(f"{f['o90']:g} at {other_name}")
+        if is_new:
+            reasons.append(f"New design, Titan rank {f['rank'].title()}")
+        if f["fill"] is not None and f["fill"] < FILL_OK:
+            reasons.append(f"{f['dg']} display {_pct(f['fill'])} full")
+        if f["site"]:
+            reasons.append(f"{f['site']:g} in store, sells {f['s30']:g} a month")
+        picks[ln["i"]] = {"qty": qty, "reasons": reasons}
+        spent += cost
+        if is_new:
+            spent_new += cost
+        if f["dg"] in room:
+            room[f["dg"]] = max(room[f["dg"]] - 1, 0)
+
+    for ln in cands:
+        take(ln, False)
+    for ln in fresh:
+        take(ln, True)
+    return picks, facts, round(spent, 2)
+
+
+def brand_cover(code, ctx):
+    """Months of sales the store holds for a brand code, or None when unknown."""
+    name = str(ctx["code_name"].get(code, code)).upper()
+    stock = ctx["stock_by_name"].get(name, 0)
+    sold = ctx["sales90_by_name"].get(name, 0)
+    if not stock:
+        return None
+    if not sold:
+        return float("inf")
+    return stock / (sold / 3)
+
+
+def flags(line, f, ctx):
+    """Why a manager's line looks doubtful. Empty when it is a sound pick."""
+    out = []
+    if ctx["has_sales"] and f["s90"] + f["o90"] == 0:
+        out.append("No sale at either store in 90 days")
+    if f["site"] > 0 and f["s30"] <= 1:
+        out.append(f"Already {f['site']:g} in store")
+    if f["on_order"] > 0:
+        out.append(f"Already on order ({f['on_order']:g})")
+    if f["norm"] and f["have"] is not None and f["have"] >= f["norm"]:
+        out.append(f"{f['dg']} display already full ({f['have']:g} of {f['norm']:g})")
+    cov = brand_cover(line["brand"], ctx)
+    if cov is not None and cov > ctx["cfg"]["cover_months"]:
+        name = ctx["code_name"].get(line["brand"], line["brand"])
+        out.append(f"{name}: no sales in 90 days" if cov == float("inf") else f"{name}: {cov:.0f} months of stock in store")
+    return out
+
+
+def compare(lines, picks, facts, ctx):
+    """One row per proposal line that either side picked, with the difference and flags."""
+    rows = []
+    for ln in lines:
+        m = ln.get("approved") or 0
+        a = (picks.get(ln["i"]) or {}).get("qty", 0)
+        if not m and not a:
+            continue
+        f = facts[ln["i"]]
+        side = "both" if m and a else ("manager" if m else "app")
+        rows.append({
+            "i": ln["i"], "sku": ln["sku"], "brand": ln["brand"],
+            "brand_name": ctx["code_name"].get(ln["brand"], ln["brand"]), "desc": f["desc"],
+            "mrp": ln["mrp"], "cost": ln["cost"], "offered": ln["qty"], "manager": m, "app": a,
+            "side": side, "qty_differs": bool(m and a and m != a),
+            "s30": f["s30"], "s90": f["s90"], "o90": f["o90"], "site": f["site"], "on_order": f["on_order"],
+            "dg": f["dg"], "fill": f["fill"], "rank": f["rank"],
+            "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
+            "flags": flags(ln, f, ctx) if m else [],
+        })
+    order = {"manager": 0, "app": 1, "both": 2}
+    rows.sort(key=lambda r: (order[r["side"]], -len(r["flags"]), -(r["s90"] + r["o90"])))
+    return rows
+
+
+def totals(rows, field):
+    pcs = sum(r[field] for r in rows)
+    return {"lines": sum(1 for r in rows if r[field]), "pcs": pcs,
+            "cost": round(sum(r[field] * r["cost"] for r in rows), 2),
+            "mrp": round(sum(r[field] * r["mrp"] for r in rows), 2)}

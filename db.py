@@ -210,6 +210,19 @@ CREATE TABLE IF NOT EXISTS stock_kv (
     value TEXT NOT NULL
 );
 
+-- Watch orders: a Titan proposal with the manager's picks, the app's own pick, the owner's
+-- decision and what has arrived since (all in doc, as JSON). status = pending / returned /
+-- approved / in_transit / received / closed / cancelled
+CREATE TABLE IF NOT EXISTS stock_orders (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    store      TEXT NOT NULL,
+    status     TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by INTEGER,
+    doc        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_stock_orders ON stock_orders(store, status);
+
 CREATE INDEX IF NOT EXISTS idx_punches_day ON punches(store, day, user_id);
 CREATE INDEX IF NOT EXISTS idx_leaves_emp  ON leaves(store, user_id, start_date);
 CREATE INDEX IF NOT EXISTS idx_leaves_stat ON leaves(status);
