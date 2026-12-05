@@ -2,7 +2,7 @@
 {% block title %}Stock · Attendance{% endblock %}
 {% block stock %}
   <div>
-    <div class="topbar"><h1>Titan stock health</h1><nav class="nav">{% if stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}">Upload reports</a>{% endif %}<a href="{{ url_for('stock.incentives_page') }}">Incentives →</a></nav></div>
+    <div class="topbar"><h1>Titan stock health</h1><nav class="nav">{% if stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}">Upload reports</a>{% endif %}<a href="{{ url_for('stock.reorder_page') }}">Re-order</a><a href="{{ url_for('stock.incentives_page') }}">Incentives →</a></nav></div>
     {% if stk.role == 'admin' %}<p class="muted" style="margin:2px 0 0">View only.</p>{% endif %}
     <p id="lede" class="muted" style="font-size:15px;margin:6px 0 0"></p>
   </div>
