@@ -70,6 +70,10 @@
           shelf_age: g(r, 'SHELF AGE') == null || g(r, 'SHELF AGE') === '' ? null : num(g(r, 'SHELF AGE')),
           status, best_buy: clean(g(r, 'EOSS-BEST BUY')) || 'NORMAL', pmr: clean(g(r, 'PMR STATUS')),
           sale_rate: num(g(r, 'SALE RATE')),
+          // For re-order suggestions: Titan's target stock, whether Titan still replenishes it, and what it is.
+          buffer: num(g(r, 'BUFFER SIZE')), validity: clean(g(r, 'VALIDITY_STATE')),
+          desc: clean(g(r, 'SKU DESCRIPTION')).slice(0, 80), brand: clean(g(r, 'BRAND')),
+          band: clean(g(r, 'PRICE BAND')), replen: num(g(r, 'REPLENISHMENT TIME')),
         });
       }
     } else if (s.kind === 'sales') {
