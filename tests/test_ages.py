@@ -52,3 +52,38 @@ def test_buffer_report_is_turned_away(world, as_user):  # noqa: F811
     assert "no longer uses" in r["error"]
     rows = [{"sku": "A1", "site": 1, "transit": 0, "shelf_age": 5, "status": "Fast Seller"}]
     assert upload(as_user(world["owner"]), "mall", "buffer", rows).status_code == 400
+
+
+def _mall_old(qty):
+    return {"stock": {"reportDate": "2026-12-01", "rows": [
+        {"sku": "NM1830KL02", "desc": "Regalia", "brand": "TITAN", "qty": qty, "ucp": 20000, "value": 20000 * qty}]}}
+
+
+def test_move_now_when_the_other_store_is_below_its_buffer():
+    # Nirala's buffer is 2, it has none in stock and 1 on the way: send 1 of the Mall's 3 old pieces.
+    a = alignment([["WTAMW", "NU1830KL02", "TI-GREGL", "HEAD", "Slow Seller", 3, 0, 300, "NORMAL", 1],
+                   ["WTLMW", "NU1830KL02", "TI-GREGL", "HEAD", "Fast Seller", 0, 1, 0, "NORMAL", 2]])
+    reports = {"mall": _mall_old(3), "nirala": {"stock": {"reportDate": "2026-12-01", "rows": [
+        {"sku": "NU9999SL01", "desc": "other", "brand": "TITAN", "qty": 1, "ucp": 1, "value": 1}]}}}
+    row = next(r for r in S.compute(S.with_alignment_ages(reports, a))["stock"] if r["store"] == "Titan Mall")
+    assert row["transfer"] and row["to_store"] == "Titan Nirala"
+    assert (row["other_store_qty"], row["other_store_transit"], row["other_store_buffer"]) == (0, 1, 2)
+    assert row["move"] == "now" and row["move_qty"] == 1
+
+
+def test_move_later_when_the_other_store_already_holds_its_buffer():
+    a = alignment([["WTAMW", "NU1830KL02", "TI-GREGL", "HEAD", "Slow Seller", 1, 0, 300, "NORMAL", 1],
+                   ["WTLMW", "NU1830KL02", "TI-GREGL", "HEAD", "Fast Seller", 0, 0, 20, "NORMAL", 2]])
+    # The closing stock (newer than the alignment report) shows Nirala now has 2.
+    reports = {"mall": _mall_old(1), "nirala": {"stock": {"reportDate": "2026-12-01", "rows": [
+        {"sku": "NT1830KL02", "desc": "Regalia", "brand": "TITAN", "qty": 2, "ucp": 1, "value": 2}]}}}
+    row = next(r for r in S.compute(S.with_alignment_ages(reports, a))["stock"] if r["store"] == "Titan Mall")
+    assert row["transfer"] and row["other_store_qty"] == 2 and row["other_store_buffer"] == 2
+    assert row["move"] == "later" and row["move_qty"] == 0
+
+
+def test_no_buffer_moves_only_when_the_other_store_has_none():
+    a = alignment([["WTAMW", "NU1830KL02", "TI-GREGL", "HEAD", "Slow Seller", 2, 0, 300, "NORMAL", 1],
+                   ["WTLMW", "NU1830KL02", "TI-GREGL", "HEAD", "Medium Seller", 0, 0, 0, "NORMAL", 0]])
+    row = S.compute(S.with_alignment_ages({"mall": _mall_old(2)}, a))["stock"][0]
+    assert row["other_store_qty"] == 0 and row["move"] == "now" and row["move_qty"] == 1

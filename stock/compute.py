@@ -90,10 +90,41 @@ def _rows(reports, store_id, kind):
     return ((reports.get(store_id) or {}).get(kind) or {}).get("rows")
 
 
+def _qty_index(rows):
+    """Pieces in a store's closing stock, by design (batch prefix and variant letter ignored)."""
+    m = {}
+    for r in rows or []:
+        q = _n(r.get("qty"))
+        if q:
+            k = keys(r.get("sku"))[0]
+            m[k] = m.get(k, 0) + q
+    return m
+
+
+def _room(store_id, ob, sku, on_hand, room_left):
+    """What the other store already holds of a design and how many more it needs to reach Titan's buffer.
+    Returns (pieces in store, pieces on the way, buffer, room key, pieces to send)."""
+    ks = keys(sku)
+    held = on_hand.get(store_id) or {}
+    if held:   # the closing stock is the latest count; without it, Titan's figure from the alignment report
+        have_qty = next((held[k] for k in ks if k in held), 0)
+    else:
+        have_qty = max(_n(ob.get("site")), 0)
+    transit = max(_n(ob.get("transit")), 0)
+    buf = max(_n(ob.get("buffer")), 0)
+    key = (store_id, ks[0])
+    if key not in room_left:
+        # No buffer from Titan: send one only if the store has none at all.
+        room_left[key] = max(buf - have_qty - transit, 0) if buf else (1 if have_qty + transit == 0 else 0)
+    return have_qty, transit, buf, key, room_left[key]
+
+
 def compute(reports):
     """reports: {store_id: {stock?: {rows, ...}, sales?: {...}, ages?: {...}}}
     ages: that store's rows from the weekly alignment report (service.load_reports adds them)."""
     idx = {s["id"]: age_index(_rows(reports, s["id"], "ages")) for s in STORES}
+    on_hand = {s["id"]: _qty_index(_rows(reports, s["id"], "stock")) for s in STORES}
+    room_left = {}   # (store id, design) -> pieces still needed to reach the buffer, shared by every suggestion
     stock = []
     for s in STORES:
         st = _rows(reports, s["id"], "stock")
@@ -114,21 +145,32 @@ def compute(reports):
                 parts = [(qty_all, 0 if fresh > 0 else age0)]
             for qty, age in parts:
                 transfer, other_store_status, to_store = False, "", ""
+                move = {"other_store_qty": None, "other_store_transit": None, "other_store_buffer": None,
+                        "move": "", "move_qty": 0}
                 if age is not None and age > 180:
+                    choices = []
                     for o in STORES:
                         if o["id"] == s["id"] or not (reports.get(o["id"]) or {}).get("ages"):
                             continue
                         ob = find(idx[o["id"]], r.get("sku"))
                         if ob and ob.get("status") in FAST:
-                            transfer, other_store_status, to_store = True, ob.get("status"), o["name"]
-                            break
+                            choices.append((o, ob, _room(o["id"], ob, r.get("sku"), on_hand, room_left)))
+                    if choices:
+                        # Prefer a store whose buffer still has room; otherwise the first one selling it well.
+                        o, ob, (have_qty, transit, buf, key, room) = next((c for c in choices if c[2][4] > 0), choices[0])
+                        transfer, other_store_status, to_store = True, ob.get("status"), o["name"]
+                        send = min(qty, room)
+                        if send > 0:
+                            room_left[key] = room - send
+                        move = {"other_store_qty": have_qty, "other_store_transit": transit,
+                                "other_store_buffer": buf, "move": "now" if send > 0 else "later", "move_qty": send}
                 value = (_n(r.get("value")) * qty) / qty_all if qty_all else 0
                 stock.append({
                     "store": s["name"], "sku": r.get("sku"), "desc": r.get("desc"), "brand": r.get("brand"),
                     "qty": qty, "value": value, "shelf_age": age, "bucket": bucket(age),
                     "status": (b.get("status") or "Not rated") if b else "Not in Titan's report",
                     "best_buy": (b.get("best_buy") or "NORMAL") if b else "NORMAL",
-                    "transfer": transfer, "to_store": to_store, "other_store_status": other_store_status,
+                    "transfer": transfer, "to_store": to_store, "other_store_status": other_store_status, **move,
                 })
     sales = []
     for s in STORES:

@@ -16,7 +16,7 @@
   </div>
   <div class="card"><h2>Titan's verdict on your stock</h2><div class="bars" id="statusBars"></div><p class="note">EOL = discontinued by Titan. No Consumption = in stock but not selling.</p></div>
 
-  <div class="card"><h2>Move to the other store</h2><p class="note" style="margin:0 0 8px">Over 6 months here, and selling well at the other store.</p><div class="pills" id="trExport" style="margin:0 0 10px"></div><div class="tablewrap"><table id="tTransfer"></table></div><p class="note" id="trMore"></p></div>
+  <div class="card"><h2>Move to the other store</h2><p class="note" style="margin:0 0 8px">Over 6 months here, and selling well at the other store. "Move now" when the other store has fewer than Titan's buffer (counting pieces on the way); "Move later" when it already has enough.</p><div class="pills" id="trExport" style="margin:0 0 10px"></div><div class="tablewrap"><table id="tTransfer"></table></div><p class="note" id="trMore"></p></div>
   <div class="card"><h2>Biggest sludge to clear</h2><p class="note" style="margin:0 0 8px">Top 30 items by value that have been on the shelf for over 6 months.</p><div class="tablewrap"><table id="tSludge"></table></div></div>
   <div class="card"><h2>Watch sales by salesperson</h2><p class="note" id="salesNote" style="margin:0 0 8px"></p><div class="tablewrap"><table id="tSales"></table></div></div>
 
@@ -41,6 +41,7 @@
       <li>Days on shelf come from Shelf Age in Nikhil's weekly alignment report (Buffers sheet), moved on by the days since that report, and matched to the closing stock by SKU. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
       <li>Pieces Titan's report still shows in transit are counted as new (0 days).</li>
       <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller for the other store in Titan's report.</li>
+      <li>"Move now" means the other store has fewer pieces than Titan's buffer for it, counting its closing stock and pieces on the way; it suggests only enough to fill the buffer. "Move later" means it already has its buffer, or already has the piece when Titan gives no buffer.</li>
       <li>Watch sales leave out fragrance, clocks, packaging and other non-watch lines. Returns reduce the totals.</li>
       <li>Customer names and phone numbers are never uploaded.</li>
       <li>Managers see their own stores. Transfer suggestions still compare against the other stores.</li>
@@ -113,14 +114,15 @@ function draw(){
   bars($('#ageBars'),group(S,'bucket').sort((a,b)=>order.indexOf(a.l)-order.indexOf(b.l)).map(g=>({...g,c:g.l==='12+ M'||g.l==='6–12 M'?'hot':g.l==='Age unknown'?'dim':''})),{pcs:true});
   bars($('#brandBars'),group(S.filter(r=>r.shelf_age>180),r=>r.brand||'Other').sort((a,b)=>b.v-a.v).slice(0,10));
   bars($('#statusBars'),group(S,'status').sort((a,b)=>b.v-a.v),{pcs:true});
-  const TA=S.filter(r=>r.transfer).sort((a,b)=>b.value-a.value), T=TA.slice(0,40);
+  const TA=S.filter(r=>r.transfer).sort(byMove), T=TA.slice(0,40);
   $('#trMore').textContent=TA.length>T.length?`Showing the top ${T.length} of ${TA.length} items. The Excel export has all of them.`:'';
   const dirs=[...new Set(TA.map(r=>r.store+'|'+r.to_store))];
   $('#trExport').innerHTML=dirs.map(d=>{const [f,t]=d.split('|');const q=TA.filter(r=>r.store===f&&r.to_store===t).reduce((a,r)=>a+r.qty,0);
     return `<button type="button" data-from="${esc(f)}" data-to="${esc(t)}">⬇ Excel: ${esc(f)} → ${esc(t)} (${num(q)} pcs)</button>`;}).join('');
   document.querySelectorAll('#trExport button').forEach(b=>b.onclick=()=>exportTransfer(b.dataset.from,b.dataset.to,b));
-  table($('#tTransfer'),[{t:'Item'},{t:'From'},{t:'To'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'At the other store'}],
-    T.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),esc(r.to_store),num(r.shelf_age),num(r.qty),inr(r.value),esc(r.other_store_status)]),'Nothing to move right now. This needs the alignment report.');
+  table($('#tTransfer'),[{t:'Item'},{t:'From'},{t:'To'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'At the other store'},{t:'Buffer',n:1},{t:'Suggestion'}],
+    T.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),esc(r.to_store),num(r.shelf_age),num(r.qty),inr(r.value),
+      `${there(r)}<div class="muted">${esc(r.other_store_status)}</div>`,r.other_store_buffer?num(r.other_store_buffer):'<span class="muted">None</span>',advice(r)]),'Nothing to move right now. This needs the alignment report.');
   const sl=S.filter(r=>r.shelf_age>180).sort((a,b)=>b.value-a.value).slice(0,30);
   table($('#tSludge'),[{t:'Item'},{t:'Store'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'Titan says'}],
     sl.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),num(r.shelf_age),num(r.qty),inr(r.value),`${esc(r.status)}${r.best_buy!=='NORMAL'?' <span class="pill">'+esc(r.best_buy)+'</span>':''}`]),'No stock over 6 months.');
@@ -137,6 +139,21 @@ function draw(){
     F.map(f=>[esc(f.store),KIND[f.kind],esc(f.report_date),f.uploaded_at?when(f.uploaded_at):'<span class="muted">Not yet</span>',esc(BY[f.by]||''),f.rows?num(f.rows):'',f.uploaded_at&&f.kind!=='alignment'&&D.me?.role==='owner'?`<button class="link" data-store="${esc(f.store)}" data-kind="${f.kind}">Remove</button>`:'']),'');
   document.querySelectorAll('#tFiles button[data-kind]').forEach(b=>b.onclick=()=>removeFile(b.dataset.store,b.dataset.kind));
 }
+// What the other store already holds, and whether to send the piece now or wait.
+function there(r){
+  const q=r.other_store_qty||0,t=r.other_store_transit||0;
+  if(!q&&!t)return '<b>Not there</b>';
+  return (q?`${num(q)} pcs`:'None in store')+(t?` <span class="muted">+ ${num(t)} on the way</span>`:'');
+}
+function advice(r){
+  if(r.move==='now')return `<span class="pill ok">Move now</span><div class="muted">${r.move_qty<r.qty?`${num(r.move_qty)} of ${num(r.qty)} pcs, `:''}${r.other_store_buffer?'below its buffer':'not in that store'}</div>`;
+  return `<span class="pill">Move later</span><div class="muted">${r.other_store_buffer?'already holds its buffer':'already has it'}</div>`;
+}
+function adviceText(r){
+  if(r.move==='now')return `Move now (${r.move_qty} pcs)`;
+  return 'Move later: '+(r.other_store_buffer?'already holds its buffer':'already has it');
+}
+const byMove=(a,b)=>(a.move==='now'?0:1)-(b.move==='now'?0:1)||b.value-a.value;
 const STORE_ID={'Titan Nirala':'nirala','Titan Mall':'mall','Fastrack Store':'fastrack'};
 // Excel export of one transfer direction. SheetJS loads only when someone exports.
 let xlsxReady=null;
@@ -150,14 +167,14 @@ async function exportTransfer(from,to,btn){
   const label=btn.textContent;btn.disabled=true;btn.textContent='Preparing…';
   try{
     await loadXLSX();
-    const rows=D.stock.filter(r=>r.transfer&&r.store===from&&r.to_store===to).sort((a,b)=>b.value-a.value);
-    const head=['SKU','Description','Brand','From store','To store','Days on shelf','Pcs','Value at MRP (₹)','Status at '+to,'Titan status at '+from,'Best Buy','Sent? (tick)'];
-    const aoa=[head,...rows.map(r=>[r.sku,r.desc,r.brand,r.store,r.to_store,r.shelf_age,r.qty,Math.round(r.value),r.other_store_status,r.status,r.best_buy==='NORMAL'?'':r.best_buy,''])];
+    const rows=D.stock.filter(r=>r.transfer&&r.store===from&&r.to_store===to).sort(byMove);
+    const head=['SKU','Description','Brand','From store','To store','Days on shelf','Pcs','Value at MRP (₹)','Status at '+to,'Titan status at '+from,'Best Buy','Pcs at '+to,'On the way to '+to,'Buffer at '+to,'Suggestion','Sent? (tick)'];
+    const aoa=[head,...rows.map(r=>[r.sku,r.desc,r.brand,r.store,r.to_store,r.shelf_age,r.qty,Math.round(r.value),r.other_store_status,r.status,r.best_buy==='NORMAL'?'':r.best_buy,r.other_store_qty||0,r.other_store_transit||0,r.other_store_buffer||0,adviceText(r),''])];
     const n=rows.length;
     aoa.push([],['TOTAL','','','','','',{f:`SUM(G2:G${n+1})`,t:'n',v:rows.reduce((a,r)=>a+r.qty,0)},{f:`SUM(H2:H${n+1})`,t:'n',v:Math.round(rows.reduce((a,r)=>a+r.value,0))}]);
     const ws=XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols']=[16,40,16,14,14,12,6,16,22,22,14,12].map(w=>({wch:w}));
-    ws['!autofilter']={ref:`A1:L${n+1}`};
+    ws['!cols']=[16,40,16,14,14,12,6,16,22,22,14,12,14,12,30,12].map(w=>({wch:w}));
+    ws['!autofilter']={ref:`A1:P${n+1}`};
     for(let i=2;i<=n+3;i++){const c=ws['H'+i];if(c&&c.t==='n')c.z='"₹"#,##0';}
     const wb=XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,ws,'Transfer');

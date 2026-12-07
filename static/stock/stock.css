@@ -29,6 +29,7 @@
 .stk td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
 .stk td.n,.stk th.n{text-align:right;white-space:nowrap}
 .stk .pill{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:12px;white-space:nowrap}
+.stk .pill.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:transparent}
 .stk .note{font-size:13px;color:var(--muted);margin:6px 0 0}
 .stk input,.stk select{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);width:100%}
 .stk button.primary{font:inherit;font-weight:600;padding:11px 18px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
