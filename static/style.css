@@ -179,3 +179,20 @@ table.cal .t { color: var(--muted); font-size: 11.5px; font-variant-numeric: tab
   background: #fff; border: 1px dashed #b8bfca; border-radius: 8px; padding: 10px 12px; word-break: break-all; user-select: all; }
 /* on a person's own calendar there's room: put the flag beside the code */
 table.cal .pf { position: static; display: inline-block; margin-left: 4px; vertical-align: middle; box-shadow: none; }
+
+/* day view: the correction pencil opens a small form over the page, not inside the row */
+details.edit { display: inline-block; position: relative; vertical-align: middle; margin-left: 2px; }
+details.edit summary { list-style: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 6px; color: var(--navy-2); cursor: pointer; }
+details.edit summary::-webkit-details-marker { display: none; }
+details.edit summary:hover, details.edit[open] summary { background: #eef1f5; }
+details.edit form { position: absolute; right: 0; top: 30px; z-index: 15; width: 250px; white-space: normal;
+  background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.16);
+  padding: 10px; display: grid; gap: 6px; }
+.tl-row .when { overflow: visible; }
+/* person calendar: short words on narrow screens */
+.narrow { display: none; }
+@media (max-width: 560px) { .wide { display: none; } .narrow { display: inline; } }
+.errorpage { max-width: 520px; margin: 40px auto; text-align: left; }
+.errorpage .errcode { font-size: 13px; font-weight: 650; color: var(--muted); margin-bottom: 4px; }
+@media (max-width: 560px) { details.edit form { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; } }

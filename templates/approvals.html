@@ -9,7 +9,7 @@
 <div class="stack">
 {% for r, text in pending %}
   <div class="card">
-    <div><b>{{ r.store }} · {{ r.user_id }} {{ r.emp_name or '' }}</b>
+    <div><b>{{ r.store|storename }} · {{ r.user_id }} {{ r.emp_name or '' }}</b>
       <span class="muted small">{{ {'cro': 'CRO', 'manager': 'Manager'}.get(r.emp_role, '') }}</span></div>
     <div>{{ span(r.start_date, r.end_date, r.half) }} · {{ text }}</div>
     <div class="muted">“{{ r.staff_comment }}”</div>
@@ -32,7 +32,7 @@
     <div class="row">
       <div class="field" style="flex:2 1 220px"><label for="rp">Person</label>
         <select id="rp" name="person" required>
-          {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}">{{ e.store }} · {{ e.user_id }} {{ e.name }}</option>{% endfor %}
+          {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}">{{ e.store|storename }} · {{ e.user_id }} {{ e.name }}</option>{% endfor %}
         </select></div>
       <div class="field"><label for="rf">From</label><input id="rf" type="date" name="from" required></div>
       <div class="field" id="rt-field"><label for="rt">To</label><input id="rt" type="date" name="to" required></div>
@@ -59,7 +59,7 @@
   <tbody>
   {% for c in checks %}
     <tr>
-      <td class="nowrap">{{ c.emp.store }} · {{ c.emp.user_id }} {{ c.emp.name }}</td>
+      <td class="nowrap">{{ c.emp.store|storename }} · {{ c.emp.user_id }} {{ c.emp.name }}</td>
       <td class="nowrap">{{ c.day|isodate }}</td>
       <td class="nowrap num">{% if c.span %}{{ c.span[0].strftime('%H:%M') }}–{{ c.span[1].strftime('%H:%M') }} ({{ '%.0f'|format(c.hours) if c.hours >= 1 else '%.1f'|format(c.hours) }} h){% else %}—{% endif %}</td>
       <td>{{ c.where }}{% if c.granted %} <span class="pill">granted</span>{% endif %}</td>
@@ -84,7 +84,7 @@
   <tbody>
   {% for r in decided %}
     <tr>
-      <td class="nowrap">{{ r.store }} · {{ r.user_id }} {{ r.emp_name or '' }}</td>
+      <td class="nowrap">{{ r.store|storename }} · {{ r.user_id }} {{ r.emp_name or '' }}</td>
       <td class="nowrap">{{ span(r.start_date, r.end_date, r.half) }}</td>
       <td>{{ status_pill(r.status) }} <span class="small muted">by {{ r.decided_by_name or '?' }}</span></td>
       <td>“{{ r.staff_comment }}”{% if r.manager_comment %}<div class="small muted">{{ r.manager_comment }}</div>{% endif %}</td>

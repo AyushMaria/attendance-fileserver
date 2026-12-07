@@ -76,6 +76,7 @@ def create_app(overrides=None):
     app.before_request(require_own_password)
 
     register_template_helpers(app)
+    register_error_pages(app)
 
     db.init_db(app.config["DB_PATH"])
     conn = db.connect(app.config["DB_PATH"])
@@ -110,6 +111,47 @@ def stored_secret(path):
         import time
         time.sleep(0.05)
     raise RuntimeError(f"Could not read the secret key from {path}")
+
+
+ERRORS = {
+    400: ("Something in that request wasn't right", "Go back and try again."),
+    403: ("You don't have access to this page", "If you think you should, ask the Owner."),
+    404: ("Page not found", "The link may be old, or the address mistyped."),
+    405: ("That didn't work", "Go back and try again."),
+    413: ("That file is too large", "Try a smaller file."),
+    500: ("Something went wrong on our side", "Try again in a minute. If it keeps happening, tell the Owner."),
+}
+
+
+def register_error_pages(app):
+    """Error pages in the site's own layout, with a way back; JSON for the API and the page scripts."""
+    from flask import jsonify, render_template, request
+    from flask_wtf.csrf import CSRFError
+    from werkzeug.exceptions import HTTPException
+
+    def page(code, title=None, text=None):
+        t, x = ERRORS.get(code, ERRORS[500] if code >= 500 else ERRORS[400])
+        title, text = title or t, text or x
+        if request.path.startswith("/api/") or "/api/" in request.path or request.is_json:
+            return jsonify({"error": title}), code
+        try:
+            return render_template("error.html", code=code, title=title, text=text), code
+        except Exception:  # noqa: BLE001  (the database itself may be what failed)
+            return (f"<!doctype html><title>{title}</title><p>{title}. {text}</p><p><a href='/'>Home</a></p>", code)
+
+    @app.errorhandler(CSRFError)
+    def csrf_failed(e):
+        return page(400, "This page was open too long", "Go back, reload the page and try again.")
+
+    @app.errorhandler(HTTPException)
+    def http_error(e):
+        if e.code is None or e.code < 400:    # redirects pass through untouched
+            return e
+        return page(e.code)
+
+    @app.errorhandler(500)
+    def server_error(e):
+        return page(500)
 
 
 def register_template_helpers(app):
@@ -153,7 +195,22 @@ def register_template_helpers(app):
         text = f"{d:%a} {d.day} {d:%b}"
         return text if d.year == clock.today().year else f"{text} {d.year}"
 
+    def storename(value):
+        """'mall' -> 'Mall', from the Stores page."""
+        names = g.get("_store_names")
+        if names is None:
+            names = {r["store"]: r["display_name"] or r["store"]
+                     for r in db.get_db().execute("SELECT store, display_name FROM stores")}
+            g._store_names = names
+        return names.get(value, value) if value else value
+
+    def storenames(value):
+        """'mall, nirala' -> 'Mall, Nirala'"""
+        return ", ".join(storename(s.strip()) for s in value.split(",")) if value else value
+
     app.jinja_env.filters["isodate"] = isodate
+    app.jinja_env.filters["storename"] = storename
+    app.jinja_env.filters["storenames"] = storenames
     app.jinja_env.filters["strftime_hm"] = lambda dt: dt.strftime("%H:%M")
     app.jinja_env.filters["localtime"] = localtime
     app.jinja_env.filters["ago"] = ago

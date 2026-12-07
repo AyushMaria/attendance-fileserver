@@ -28,7 +28,7 @@
       <td><a href="{{ url_for('admin.edit_user', uid=u.id) }}">{{ u.username }}</a></td>
       <td>{{ u.display_name }}</td>
       <td>{{ {'owner':'Owner','admin':'Admin','manager':'Manager','cro':'CRO'}[u.role] }}</td>
-      <td>{% if u.role == 'manager' %}{{ u.covers or '—' }} · {% elif u.role == 'admin' %}{{ u.covers or 'all stores' }} · {% endif %}{% if u.emp_user_id %}{{ u.emp_store }} #{{ u.emp_user_id }} {{ u.emp_name or '' }}{% else %}—{% endif %}</td>
+      <td>{% if u.role == 'manager' %}{{ u.covers|storenames or '—' }} · {% elif u.role == 'admin' %}{{ u.covers|storenames or 'all stores' }} · {% endif %}{% if u.emp_user_id %}{{ u.emp_store|storename }} #{{ u.emp_user_id }} {{ u.emp_name or '' }}{% else %}—{% endif %}</td>
       <td>{% if u.active and u.must_change_password %}<span class="pill">first sign-in pending</span> {% endif %}{% if u.active %}{% if u.locked_until and u.locked_until > now_iso %}<span class="pill warn">locked</span>{% else %}<span class="pill good">active</span>{% endif %}{% else %}<span class="pill">inactive</span>{% endif %}</td>
       <td class="nowrap">{{ u.last_login_at|localtime('%d %b, %H:%M') or 'never' }}</td>
     </tr>
@@ -42,7 +42,7 @@
   {% if hidden %}
   <table class="list" style="margin-bottom:12px"><tbody>
     {% for e in hidden %}
-    <tr><td>{{ e.store }} · #{{ e.user_id }} {{ e.name }}</td>
+    <tr><td>{{ e.store|storename }} · #{{ e.user_id }} {{ e.name }}</td>
       <td style="text-align:right"><form class="inline" method="post" action="{{ url_for('admin.hide_person', action='show') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="person" value="{{ e.store }}:{{ e.user_id }}">
@@ -54,7 +54,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="field" style="flex:2 1 240px;margin:0"><label for="hp">Hide someone</label>
       <select id="hp" name="person" required>
-        {% for e in visible %}<option value="{{ e.store }}:{{ e.user_id }}">{{ e.store }} · #{{ e.user_id }} {{ e.name }}</option>{% endfor %}
+        {% for e in visible %}<option value="{{ e.store }}:{{ e.user_id }}">{{ e.store|storename }} · #{{ e.user_id }} {{ e.name }}</option>{% endfor %}
       </select></div>
     <div style="flex:0 0 auto"><button type="submit" class="plain">Hide</button></div>
   </form>

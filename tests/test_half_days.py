@@ -197,7 +197,7 @@ def test_owner_marks_a_half_day(world, make, conn, now, as_user):
     o = as_user(world["owner"])
     assert '<option value="HD">Half day</option>' in o.get("/calendar/mall/2026-10").data.decode()
     day = o.get("/day/mall/2026-10-05").data.decode()
-    assert "Correct</summary>" in day                       # on people who punched, too
+    assert "Correct this day" in day                       # on people who punched, too
     r = o.post("/mark", data={"person": "mall:101", "day": "2026-10-05", "code": "HD", "note": "left at 1 for a wedding"})
     assert r.status_code == 302
     c = cell(conn, now, "2026-10-05")
@@ -211,7 +211,7 @@ def test_owner_marks_a_half_day(world, make, conn, now, as_user):
 def test_managers_still_cant_correct(world, make, as_user, conn):
     punch_day(make, "2026-10-05", "09:00", "18:00")
     m = as_user(world["mgr"])
-    assert "Correct</summary>" not in m.get("/day/mall/2026-10-05").data.decode()
+    assert "Correct this day" not in m.get("/day/mall/2026-10-05").data.decode()
     assert m.post("/mark", data={"person": "mall:101", "day": "2026-10-05", "code": "HD", "note": "x"}).status_code == 404
     assert conn.execute("SELECT COUNT(*) FROM day_overrides").fetchone()[0] == 0
 

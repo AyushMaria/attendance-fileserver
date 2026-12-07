@@ -177,11 +177,12 @@ class Cell:
     @property
     def punch_flag(self):
         """None, or ('single', 1) for a check-in with no check-out, or
-        ('multi', n) for more than two punches (in and out during the day)."""
+        ('multi', n) for an odd number of punches above two (a check-out may be missing) or
+        more than four. Four punches - out and back for lunch - is normal and not flagged."""
         n = len(self.taps)
         if n == 1 and self.day_over:
             return ("single", 1)
-        if n > 2:
+        if n > 2 and (n % 2 or n > 4):
             return ("multi", n)
         return None
 

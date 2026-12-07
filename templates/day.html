@@ -50,11 +50,11 @@
       {% if b.x2 > b.x1 %}<line x1="{{ b.x1 }}%" x2="{{ b.x2 }}%" y1="11" y2="11" stroke="{{ '#d9a400' if b.late else '#4f86c6' }}" stroke-width="5" stroke-linecap="round" opacity=".55"/>{% endif %}
       {% for x, t in b.dots %}<circle cx="{{ x }}%" cy="11" r="4.5" fill="{{ '#b78900' if b.late and loop.first else '#1f3a5f' }}"><title>{{ t }}</title></circle>{% endfor %}
     </svg>
-    <span class="when">{{ c.punches[0].strftime('%H:%M') }}{% if c.last %} – {{ c.last.strftime('%H:%M') }}{% else %} · no check-out{% endif %}
+    <span class="when">{{ c.punches[0].strftime('%H:%M') }}{% if c.last %} – {{ c.last.strftime('%H:%M') }}{% elif c.day_over %} · no check-out{% else %} · still in{% endif %}
       {% if b.late %} {{ badge('LT') }}{% endif %}{% if c.manual %} <span class="pill" title="{{ c.note }}">✎ {{ CODE_LABELS[c.code] }}</span>{% endif %}{% if c.weekly_off %} <span class="pill" title="Worked on their weekly off">WO{% if c.comp_earned %}⁺{% endif %}</span>{% endif %}{% if c.code == 'HD' and not c.manual %} {{ badge('HD') }}{% endif %}
       {% if b.person.user_id in can_act %}
-        <details class="more" style="display:inline-block"><summary class="small">{{ 'Change' if c.manual else 'Correct' }}</summary>
-          <form method="post" action="{{ url_for('leave.mark_day') }}" style="margin-top:6px;min-width:220px">
+        <details class="more edit"><summary title="{{ 'Change the correction' if c.manual else 'Correct this day' }}" aria-label="{{ 'Change the correction' if c.manual else 'Correct this day' }} for {{ b.person.name or b.person.user_id }}"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M11.3 1.7a1.5 1.5 0 0 1 2.1 0l.9.9a1.5 1.5 0 0 1 0 2.1L5.6 13.4 2 14l.6-3.6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></summary>
+          <form method="post" action="{{ url_for('leave.mark_day') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="person" value="{{ store.store }}:{{ b.person.user_id }}">
             <input type="hidden" name="day" value="{{ day.isoformat() }}">

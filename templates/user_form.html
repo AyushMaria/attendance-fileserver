@@ -22,11 +22,11 @@
   <div class="field" id="person-field"><label for="pe">Person on the device (CROs; Managers - leave empty for an external Manager who isn't on any device)</label>
     <select id="pe" name="person">
       <option value="">— choose —</option>
-      {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}" {{ 'selected' if form.get('person') == e.store ~ ':' ~ e.user_id }}>{{ e.store }} · #{{ e.user_id }} {{ e.name }}{{ '' if e.on_device else ' (no longer on device)' }}</option>{% endfor %}
+      {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}" {{ 'selected' if form.get('person') == e.store ~ ':' ~ e.user_id }}>{{ e.store|storename }} · #{{ e.user_id }} {{ e.name }}{{ '' if e.on_device else ' (no longer on device)' }}</option>{% endfor %}
     </select>
     <div class="small muted">People who already have a login aren't listed.</div></div>
   <div class="field" id="stores-field"><label id="stores-label">Stores this Manager covers</label>
-    {% for s in stores %}<label class="check"><input type="checkbox" name="stores" value="{{ s }}" {{ 'checked' if s in covers }}> {{ s }}</label>{% endfor %}
+    {% for s in stores %}<label class="check"><input type="checkbox" name="stores" value="{{ s }}" {{ 'checked' if s in covers }}> {{ s|storename }}</label>{% endfor %}
     <div class="small muted" id="stores-hint">Tick none to let them see every store.</div>
   </div>
   {% if not u %}

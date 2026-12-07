@@ -4,7 +4,7 @@
 {% block body %}
 <div style="max-width:560px">
 <h1>Leave</h1>
-<p class="sub">{{ me.display_name }} · {{ me.emp_store }}{% if me.role == 'manager' %} · your requests go to the Owner{% endif %}</p>
+<p class="sub">{{ me.display_name }} · {{ me.emp_store|storename }}{% if me.role == 'manager' %} · your requests go to the Owner{% endif %}</p>
 
 <div class="card">
   <h2 style="margin-top:0">Request leave</h2>

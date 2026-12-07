@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Attendance{% endblock %}
+{% block body %}
+<div class="card errorpage">
+  <div class="errcode">{{ code }}</div>
+  <h1>{{ title }}</h1>
+  <p class="muted">{{ text }}</p>
+  <p style="margin:16px 0 0"><a class="btn" href="{{ url_for('main.home') }}">Go to the home page</a>
+    <a class="btn plain" href="javascript:history.back()">Back</a></p>
+</div>
+{% endblock %}

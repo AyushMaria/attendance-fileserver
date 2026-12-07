@@ -4,7 +4,7 @@
 {% block body %}
 <h1>Your account</h1>
 <p class="sub">{{ me.display_name }} · <b>{{ me.username }}</b> · {{ me.role|capitalize if me.role != 'cro' else 'CRO' }}
-  {% if me.emp_user_id %} · {{ me.emp_store }} #{{ me.emp_user_id }}{% endif %}</p>
+  {% if me.emp_user_id %} · {{ me.emp_store|storename }} #{{ me.emp_user_id }}{% endif %}</p>
 
 {% if me.must_change_password %}
 <div class="msg warn" style="max-width:520px"><b>Choose your own password first.</b> You signed in with a
