@@ -82,7 +82,7 @@
     <b class="small">Correct this day</b>
     <div class="row" style="margin-top:6px">
       <div class="field" style="flex:1 1 130px;margin:0"><select name="code" aria-label="Status">
-        <option value="P">Present</option><option value="LT">Late</option><option value="A">Absent</option>
+        <option value="P">Present</option><option value="LT">Late</option><option value="HD">Half day</option><option value="A">Absent</option>
         {% if uses_wo %}<option value="WO">Weekly off</option>{% endif %}
         <option value="clear" id="mark-clear">Undo correction (follow the punches)</option></select></div>
       <div class="field" style="flex:2 1 160px;margin:0"><input type="text" name="note" maxlength="300" placeholder="Why, e.g. forgot to punch" aria-label="Reason"></div>

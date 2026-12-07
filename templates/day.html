@@ -51,7 +51,20 @@
       {% for x, t in b.dots %}<circle cx="{{ x }}%" cy="11" r="4.5" fill="{{ '#b78900' if b.late and loop.first else '#1f3a5f' }}"><title>{{ t }}</title></circle>{% endfor %}
     </svg>
     <span class="when">{{ c.punches[0].strftime('%H:%M') }}{% if c.last %} – {{ c.last.strftime('%H:%M') }}{% else %} · no check-out{% endif %}
-      {% if b.late %} {{ badge('LT') }}{% endif %}{% if c.manual %} <span class="pill" title="{{ c.note }}">✎ {{ CODE_LABELS[c.code] }}</span>{% endif %}{% if c.weekly_off %} <span class="pill" title="Worked on their weekly off">WO{% if c.comp_earned %}⁺{% endif %}</span>{% endif %}</span>
+      {% if b.late %} {{ badge('LT') }}{% endif %}{% if c.manual %} <span class="pill" title="{{ c.note }}">✎ {{ CODE_LABELS[c.code] }}</span>{% endif %}{% if c.weekly_off %} <span class="pill" title="Worked on their weekly off">WO{% if c.comp_earned %}⁺{% endif %}</span>{% endif %}{% if c.code == 'HD' and not c.manual %} {{ badge('HD') }}{% endif %}
+      {% if b.person.user_id in can_act %}
+        <details class="more" style="display:inline-block"><summary class="small">{{ 'Change' if c.manual else 'Correct' }}</summary>
+          <form method="post" action="{{ url_for('leave.mark_day') }}" style="margin-top:6px;min-width:220px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="person" value="{{ store.store }}:{{ b.person.user_id }}">
+            <input type="hidden" name="day" value="{{ day.isoformat() }}">
+            <input type="hidden" name="back" value="{{ request.path }}">
+            <select name="code" aria-label="Status"><option value="HD">Half day</option><option value="P">Present</option>
+              <option value="LT">Late</option><option value="A">Absent</option>{% if uses_wo %}<option value="WO">Weekly off</option>{% endif %}
+              {% if c.manual %}<option value="clear">Undo correction</option>{% endif %}</select>
+            <input type="text" name="note" maxlength="300" placeholder="Why, e.g. left early for a wedding" style="margin-top:6px" aria-label="Reason">
+            <button type="submit" class="small" style="margin-top:6px">Save</button>
+          </form></details>{% endif %}</span>
   </div>
   {% endfor %}
   {% endfor %}
@@ -78,7 +91,7 @@
             <input type="hidden" name="day" value="{{ day.isoformat() }}">
             <input type="hidden" name="back" value="{{ request.path }}">
             <select name="code" aria-label="Status"><option value="P">Present</option><option value="LT">Late</option>
-              <option value="A">Absent</option>{% if uses_wo %}<option value="WO">Weekly off</option>{% endif %}
+              <option value="HD">Half day</option><option value="A">Absent</option>{% if uses_wo %}<option value="WO">Weekly off</option>{% endif %}
               {% if c.manual %}<option value="clear">Undo correction</option>{% endif %}</select>
             <input type="text" name="note" maxlength="300" placeholder="Why, e.g. forgot to punch" style="margin-top:6px" aria-label="Reason">
             <button type="submit" class="small" style="margin-top:6px">Save</button>

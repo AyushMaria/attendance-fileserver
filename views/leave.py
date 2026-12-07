@@ -388,7 +388,7 @@ def record():
     return redirect(url_for("leave.approvals"))
 
 
-MARK_CODES = {"P": "present", "LT": "late", "A": "absent", "WO": "weekly off"}
+MARK_CODES = {"P": "present", "LT": "late", "A": "absent", "WO": "weekly off", "HD": "a half day"}
 
 
 @bp.post("/mark")

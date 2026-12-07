@@ -172,11 +172,12 @@ CREATE TABLE IF NOT EXISTS shifts (
 -- a day's status set by hand (forgot to punch, punched for someone else,
 -- ...); wins over what the punches say
 CREATE TABLE IF NOT EXISTS day_overrides (
+    -- overrides v2: a half day (HD) can be marked by hand too
     id       INTEGER PRIMARY KEY,
     store    TEXT NOT NULL,
     user_id  TEXT NOT NULL,
     day      TEXT NOT NULL,
-    code     TEXT NOT NULL CHECK (code IN ('P','LT','A','WO')),
+    code     TEXT NOT NULL CHECK (code IN ('P','LT','A','WO','HD')),
     note     TEXT NOT NULL,
     set_by   INTEGER REFERENCES users(id),
     set_at   TEXT NOT NULL,
@@ -258,6 +259,10 @@ def init_db(path):
             rebuild_users_for_admin(conn)
         except Exception as e:  # noqa: BLE001 - rolled back; never stop the site starting
             print(f"Could not add the Admin role to the accounts table (nothing changed): {e}")
+        try:
+            rebuild_overrides_for_half_days(conn)
+        except Exception as e:  # noqa: BLE001 - rolled back; never stop the site starting
+            print(f"Could not allow half days in hand corrections (nothing changed): {e}")
     finally:
         conn.close()
 
@@ -291,6 +296,42 @@ def rebuild_users_for_admin(conn):
         bad = conn.execute("PRAGMA foreign_key_check").fetchall()
         if bad:
             raise RuntimeError(f"foreign key problems after rebuilding users: {bad[:5]}")
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
+def rebuild_overrides_for_half_days(conn):
+    """Hand corrections first allowed only P/LT/A/WO. SQLite can't change a
+    CHECK in place, so the table is rebuilt once to allow HD (half day) -
+    same rows, same ids - under the write lock, like the users table."""
+    def current_sql():
+        row = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='day_overrides'").fetchone()
+        return row["sql"] if row else ""
+    if "overrides v2" in current_sql():
+        return False
+    conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        if "overrides v2" in current_sql():      # the other process just did it
+            conn.rollback()
+            return False
+        start = SCHEMA.index("CREATE TABLE IF NOT EXISTS day_overrides")
+        ddl = SCHEMA[start:SCHEMA.index(");", start) + 2].replace("IF NOT EXISTS day_overrides", "day_overrides_new")
+        conn.execute(ddl)
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(day_overrides)")]
+        new_cols = {r["name"] for r in conn.execute("PRAGMA table_info(day_overrides_new)")}
+        keep = ", ".join(c for c in cols if c in new_cols)
+        conn.execute(f"INSERT INTO day_overrides_new ({keep}) SELECT {keep} FROM day_overrides")
+        conn.execute("DROP TABLE day_overrides")
+        conn.execute("ALTER TABLE day_overrides_new RENAME TO day_overrides")
+        bad = conn.execute("PRAGMA foreign_key_check").fetchall()
+        if bad:
+            raise RuntimeError(f"foreign key problems after rebuilding day_overrides: {bad[:5]}")
         conn.commit()
         return True
     except Exception:

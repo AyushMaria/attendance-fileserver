@@ -188,3 +188,72 @@ def test_pages_show_half_days(world, make, as_user):
     person = o.get("/person/mall/101/2026-10").data.decode()
     assert "k-HD" in person and "first half" in person
     assert "half day (too few hours)" not in o.get("/calendar/school/2026-10").data.decode()
+
+
+# ---- marking a half day by hand -------------------------------------------------------
+
+def test_owner_marks_a_half_day(world, make, conn, now, as_user):
+    punch_day(make, "2026-10-05", "09:00", "18:00")
+    o = as_user(world["owner"])
+    assert '<option value="HD">Half day</option>' in o.get("/calendar/mall/2026-10").data.decode()
+    day = o.get("/day/mall/2026-10-05").data.decode()
+    assert "Correct</summary>" in day                       # on people who punched, too
+    r = o.post("/mark", data={"person": "mall:101", "day": "2026-10-05", "code": "HD", "note": "left at 1 for a wedding"})
+    assert r.status_code == 302
+    c = cell(conn, now, "2026-10-05")
+    assert c.code == "HD" and c.manual and "wedding" in c.note
+    assert summarize([c])["present"] == 0.5 and summarize([c])["unapproved"] == 0.5
+    # works where half days are off too, e.g. the school
+    o.post("/mark", data={"person": "school:7", "day": "2026-10-05", "code": "HD", "note": "x"})
+    assert cell(conn, now, "2026-10-05", uid="7", store="school").code == "HD"
+
+
+def test_managers_still_cant_correct(world, make, as_user, conn):
+    punch_day(make, "2026-10-05", "09:00", "18:00")
+    m = as_user(world["mgr"])
+    assert "Correct</summary>" not in m.get("/day/mall/2026-10-05").data.decode()
+    assert m.post("/mark", data={"person": "mall:101", "day": "2026-10-05", "code": "HD", "note": "x"}).status_code == 404
+    assert conn.execute("SELECT COUNT(*) FROM day_overrides").fetchone()[0] == 0
+
+
+OLD_OVERRIDES = """
+CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT, password_hash TEXT, role TEXT,
+    emp_store TEXT, emp_user_id TEXT, active INTEGER DEFAULT 1, session_version INTEGER DEFAULT 1,
+    failed_logins INTEGER DEFAULT 0, locked_until TEXT, created_at TEXT, last_login_at TEXT, last_login_ip TEXT,
+    password_changed_at TEXT);
+INSERT INTO users (id, username, display_name, password_hash, role, created_at, password_changed_at)
+    VALUES (1, 'ayush', 'Ayush', 'h', 'owner', 'x', 'x');
+CREATE TABLE day_overrides (
+    id       INTEGER PRIMARY KEY,
+    store    TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    day      TEXT NOT NULL,
+    code     TEXT NOT NULL CHECK (code IN ('P','LT','A','WO')),
+    note     TEXT NOT NULL,
+    set_by   INTEGER REFERENCES users(id),
+    set_at   TEXT NOT NULL,
+    UNIQUE (store, user_id, day)
+);
+INSERT INTO day_overrides VALUES (5, 'mall', '101', '2026-10-05', 'P', 'forgot to punch', 1, 'x');
+"""
+
+
+def test_old_corrections_table_upgraded_keeping_rows(tmp_path):
+    import sqlite3
+    import db
+    path = tmp_path / "old.db"
+    c = sqlite3.connect(path)
+    c.executescript(OLD_OVERRIDES)
+    c.commit()
+    c.close()
+    db.init_db(str(path))
+    db.init_db(str(path))                               # a second start does nothing
+    conn = db.connect(str(path))
+    assert [tuple(r) for r in conn.execute("SELECT id, store, user_id, day, code, note, set_by FROM day_overrides")] \
+        == [(5, "mall", "101", "2026-10-05", "P", "forgot to punch", 1)]
+    conn.execute("INSERT INTO day_overrides (store, user_id, day, code, note, set_by, set_at) "
+                 "VALUES ('mall','101','2026-10-06','HD','x',1,'x')")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO day_overrides (store, user_id, day, code, note, set_by, set_at) "
+                     "VALUES ('mall','101','2026-10-07','ZZ','x',1,'x')")
+    assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
