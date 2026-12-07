@@ -22,6 +22,7 @@ from .incentives import DEFAULT_SCHEMES, KINDS as SCHEME_KINDS, STATUSES, TITAN_
 from .incentives import now_iso
 from .parse import parse as parse_file
 from .reports import MAX_ROWS, rows_hash, slim
+from .reorder import suggest as reorder_suggest
 
 # Attendance store -> the Titan stores it runs.
 TITAN_FOR = {"mall": ["mall", "fastrack"], "nirala": ["nirala"]}
@@ -108,6 +109,12 @@ def dashboard(user, conn):
             "sales": [r for r in d["sales"] if r["store"] in names],
             "files": [f for f in d["files"] if f["store"] in names],
             "matched": {k: v for k, v in d["matched"].items() if k in names}, "me": m}
+
+
+def reorder(user, conn):
+    """Re-order suggestions for the stores this login may see."""
+    m = me(user, conn)
+    return {**reorder_suggest(read_all(conn), m["stores"]), "me": m}
 
 
 # ---- uploads from the browser ------------------------------------------------------
