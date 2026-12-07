@@ -88,6 +88,8 @@ def header_context():
         return {"me": None}
     conn = db.get_db()
     ctx = {"me": user, "pending_count": 0, "sync_warnings": []}
+    if user["role"] == "owner":
+        ctx["archive_has_files"] = archive_has_files()
     if user["role"] in ("owner", "admin", "manager"):
         ctx["pending_count"] = len(pending_for(user, conn))
         mine = auth.stores_for(user, conn)
@@ -104,6 +106,20 @@ def header_context():
             if row["clock_warning"]:
                 ctx["sync_warnings"].append((row["store"], f"{row['display_name']}: {row['clock_warning']}"))
     return ctx
+
+
+def archive_has_files():
+    """The Archive link shows only once there is something in it."""
+    from pathlib import Path
+
+    from flask import current_app
+    root = Path(current_app.config.get("STORAGE_DIR") or "")
+    try:
+        return root.is_dir() and any(
+            f.is_dir() and not f.name.startswith(".") and any(p.is_file() for p in f.iterdir())
+            for f in root.iterdir())
+    except OSError:
+        return False
 
 
 def _ago(value):

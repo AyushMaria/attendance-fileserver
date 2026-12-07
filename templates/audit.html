@@ -4,22 +4,28 @@
 <h1>Activity</h1>
 <p class="sub">Who did what, newest first (last 300). Times are local.</p>
 <div class="pager">
-  {% for k, label in [('', 'Everything'), ('login', 'Sign-ins'), ('leave', 'Leave'), ('comp', 'Comp-offs'), ('weekly_off', 'Weekly offs'), ('user', 'Accounts'), ('store', 'Stores'), ('settings', 'Settings'), ('sync', 'Syncs')] %}
+  {% for k, label in [('', 'Everything'), ('login', 'Sign-ins'), ('leave', 'Leave'), ('comp', 'Comp-offs'), ('day', 'Corrections'), ('weekly_off', 'Weekly offs'), ('user', 'Accounts'), ('store', 'Stores'), ('stock', 'Stock'), ('settings', 'Settings'), ('sync', 'Syncs')] %}
     <a class="btn small {{ '' if kind == k else 'plain' }}" href="{{ url_for('admin.audit_log', kind=k or None) }}">{{ label }}</a>
   {% endfor %}
 </div>
-<div class="scroll"><table class="list">
-  <thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th><th>IP</th></tr></thead>
-  <tbody>
-  {% for r, d in rows %}
-    <tr>
-      <td class="nowrap num">{{ r.at|localtime('%d %b %H:%M:%S') }}</td>
-      <td>{{ r.username or ('store' if r.action.startswith('sync') else '—') }}</td>
-      <td class="nowrap">{{ r.action }} <span class="muted">{{ r.target }}</span></td>
-      <td class="small">{% for k, v in d.items() %}{{ k }}: {{ v }}{{ '; ' if not loop.last }}{% endfor %}</td>
-      <td class="small muted">{{ r.ip }}</td>
-    </tr>
+{% for label, items in days %}
+<h2 class="actday">{{ label }}</h2>
+<ul class="activity">
+  {% for e in items %}
+  <li>
+    <span class="t num">{{ e.time }}</span>
+    <div class="what">
+      <div>{{ e.text }}</div>
+      {% set extra = e.d.get('note') or e.d.get('comment') or e.d.get('reason') %}
+      {% if extra %}<div class="small muted">“{{ extra }}”</div>{% endif %}
+      <details class="small muted actmore"><summary>Details</summary>
+        <div>{{ e.r.action }}{% if e.r.target %} · {{ e.r.target }}{% endif %}{% for k, v in e.d.items() %} · {{ k }}: {{ v }}{% endfor %}{% if e.r.ip %} · IP {{ e.r.ip }}{% endif %}</div>
+      </details>
+    </div>
+  </li>
   {% endfor %}
-  </tbody>
-</table></div>
+</ul>
+{% else %}
+<div class="card muted">Nothing here yet.</div>
+{% endfor %}
 {% endblock %}

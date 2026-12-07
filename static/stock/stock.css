@@ -115,3 +115,8 @@
 .stk .lrow input[type=checkbox]{width:20px;height:20px;margin-top:2px}
 @media (max-width:520px){.stk .cmp{grid-template-columns:1fr}}
 .stk .card > .big{font-size:22px;font-variant-numeric:tabular-nums}
+/* tabs across the Stock section */
+.stk .stabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:-4px 0 2px;overflow-x:auto;scrollbar-width:none}
+.stk .stabs a{padding:9px 14px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.stk .stabs a:hover{color:var(--fg)}
+.stk .stabs a.on{color:var(--accent);border-bottom-color:var(--accent)}

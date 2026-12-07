@@ -38,12 +38,28 @@ header.top nav a:hover, header.top nav a.on { background: rgba(255,255,255,.14);
   line-height: 19px; margin-left: 3px; }
 header.top form { margin: 0; }
 header.top .who { font-size: 13px; color: rgba(255,255,255,.75); display: flex; gap: 10px; align-items: center; }
+/* the More menu exists only on phones; on a computer every link sits in the bar */
+details.moremenu { display: none; position: relative; }
+details.moremenu summary { list-style: none; color: rgba(255,255,255,.86); padding: 5px 9px; border-radius: 6px;
+  font-size: 14px; cursor: pointer; white-space: nowrap; }
+details.moremenu summary::-webkit-details-marker { display: none; }
+details.moremenu[open] summary, details.moremenu summary.on { background: rgba(255,255,255,.14); color: #fff; }
+details.moremenu .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 220px;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 30px rgba(15,23,42,.2);
+  padding: 6px; display: flex; flex-direction: column; }
+header.top details.moremenu .menu a { color: var(--ink); padding: 10px 12px; border-radius: 8px; font-size: 15px; }
+header.top details.moremenu .menu a:hover, header.top details.moremenu .menu a.on { background: #eef1f5; color: var(--ink); }
+details.moremenu .menu form { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+details.moremenu .menu button { width: 100%; text-align: left; background: none; border: 0; color: #a3251c;
+  padding: 10px 12px; font-size: 15px; border-radius: 8px; }
 @media (max-width: 760px) {
-  header.top .wrap { padding: 10px 12px 6px; }
-  header.top .who { margin-left: auto; }
-  header.top nav { order: 3; flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; margin: 0 -4px;
-    -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-  header.top nav a { white-space: nowrap; }
+  header.top .wrap { padding: 8px 12px; flex-wrap: nowrap; gap: 8px; }
+  header.top .brand { margin-right: 0; font-size: 15px; }
+  header.top .who { display: none; }
+  header.top nav { flex-wrap: nowrap; justify-content: flex-end; gap: 2px; }
+  header.top nav a { white-space: nowrap; padding: 6px 8px; }
+  header.top nav a.extra { display: none; }
+  details.moremenu { display: block; }
 }
 header.top .who button { background: none; border: 1px solid rgba(255,255,255,.4); color: #fff;
   border-radius: 6px; padding: 3px 9px; font: inherit; cursor: pointer; }
@@ -196,3 +212,13 @@ details.edit form { position: absolute; right: 0; top: 30px; z-index: 15; width:
 .errorpage { max-width: 520px; margin: 40px auto; text-align: left; }
 .errorpage .errcode { font-size: 13px; font-weight: 650; color: var(--muted); margin-bottom: 4px; }
 @media (max-width: 560px) { details.edit form { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; width: auto; } }
+
+/* activity: one line per thing that happened, grouped by day */
+h2.actday { margin: 22px 0 8px; }
+ul.activity { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+ul.activity li { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); }
+ul.activity li:first-child { border-top: 0; }
+ul.activity .t { color: var(--muted); font-size: 13px; padding-top: 1px; }
+ul.activity .what { overflow-wrap: anywhere; }
+details.actmore summary { color: var(--faint); cursor: pointer; display: inline-block; margin-top: 2px; }
+details.actmore div { margin-top: 4px; }

@@ -7,7 +7,7 @@ import re
 import secrets
 import sqlite3
 import tempfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from flask import (Blueprint, abort, after_this_request, current_app, flash, g, redirect,
@@ -801,14 +801,22 @@ def audit_log():
         q += " WHERE a.action LIKE ?"
         args.append(kind + "%")
     q += " ORDER BY a.id DESC LIMIT 300"
-    rows = []
+    from views.activity import Names, day_label, describe
+    names = Names(conn)
+    days = []
     for r in conn.execute(q, args):
         try:
             details = json.loads(r["details"]) if r["details"] else {}
         except ValueError:
             details = {"raw": r["details"]}
-        rows.append((r, details))
-    return render_template("audit.html", rows=rows, kind=kind)
+        if not isinstance(details, dict):
+            details = {"raw": details}
+        at = datetime.strptime(r["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).astimezone(clock.REPORT_TZ)
+        label = day_label(at.date())
+        if not days or days[-1][0] != label:
+            days.append((label, []))
+        days[-1][1].append({"r": r, "d": details, "time": at.strftime("%H:%M"), "text": describe(r, details, names)})
+    return render_template("audit.html", days=days, kind=kind)
 
 
 # ----------------------------------------------------------------- archive

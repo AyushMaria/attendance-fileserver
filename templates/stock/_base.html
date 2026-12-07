@@ -6,6 +6,13 @@
 {% endblock %}
 {% block body %}
 <div class="stk">
+{% set sep = request.endpoint or '' %}
+<nav class="stabs" aria-label="Stock">
+  <a href="{{ url_for('stock.dashboard') }}" class="{{ 'on' if sep == 'stock.dashboard' }}">Dashboard</a>
+  {% if stk and stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}" class="{{ 'on' if sep == 'stock.upload_page' }}">Upload</a>{% endif %}
+  <a href="{{ url_for('stock.orders_page') }}" class="{{ 'on' if sep in ('stock.orders_page', 'stock.order_page') }}">Orders</a>
+  <a href="{{ url_for('stock.incentives_page') }}" class="{{ 'on' if sep == 'stock.incentives_page' }}">Incentives</a>
+</nav>
 {% block stock %}{% endblock %}
 </div>
 {% endblock %}
