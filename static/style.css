@@ -78,12 +78,13 @@ h2 { font-size: 16px; margin: 26px 0 10px; }
 
 /* cards, tables, forms */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+main h2:first-child, .card > h2:first-child { margin-top: 0; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
 table.list { width: 100%; border-collapse: collapse; background: var(--card);
   border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 table.list th, table.list td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
-table.list th { background: var(--paper); font-size: 12px; text-transform: uppercase;
-  letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+table.list th { background: var(--paper); font-size: 13px; color: var(--muted); font-weight: 600; }
+table.list td { font-size: 15px; }
 table.list tr:last-child td { border-bottom: 0; }
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
@@ -100,6 +101,8 @@ button, .btn { font: inherit; font-size: 14px; padding: 8px 14px; border-radius:
   border: 1px solid var(--navy); background: var(--navy); color: #fff; cursor: pointer;
   text-decoration: none; display: inline-block; line-height: 1.3; }
 button.plain, .btn.plain { background: #fff; color: var(--navy); border-color: #c9ced6; }
+button:hover:not(:disabled), .btn:hover { filter: brightness(1.06); }
+button.plain:hover, .btn.plain:hover { filter: none; background: #f2f5f9; }
 button.danger { background: #fff; color: #a3251c; border-color: #eccbc7; }
 button.small, .btn.small { padding: 4px 10px; font-size: 13px; }
 form.inline { display: inline; margin: 0; }
@@ -183,7 +186,10 @@ table.cal .t { color: var(--muted); font-size: 11.5px; font-variant-numeric: tab
 .stats b { font-variant-numeric: tabular-nums; }
 
 /* login */
-.login { max-width: 360px; margin: 60px auto; }
+.login { max-width: 380px; margin: 48px auto; }
+.loginhead { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
+.loginhead .mark { width: 44px; height: 44px; border-radius: 12px; background: var(--navy); color: #fff; display: grid; place-items: center; flex: none; }
+.loginhead .lname { font-weight: 700; font-size: 18px; }
 .pager { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
 .pager form { display: flex; gap: 6px; margin: 0; }
 .pager input[type=month], .pager input[type=date] { font: inherit; padding: 6px 8px; border: 1px solid #c9ced6; border-radius: 8px; }

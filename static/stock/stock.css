@@ -1,6 +1,6 @@
 /* Titan stock health, scoped under .stk so it can't clash with the portal's own styles.
    Moved from titan-stock-health/public/style.css. */
-.stk{--bg:#f6f7f9;--panel:#fff;--fg:#16191f;--muted:#5c6470;--line:#e3e6ec;--accent:#1f3a5f;--bad:#b4322a;--warn:#b2740f;--ok:#1d6b35;--bar:#2c4d78;--bar2:#b9c6d8;--r:12px;display:flex;flex-direction:column;gap:18px}
+.stk{--bg:var(--paper);--panel:var(--card);--fg:var(--ink);--accent:var(--navy);--bad:#b4322a;--warn:#b2740f;--ok:#1d6b35;--bar:var(--navy-2);--bar2:#b9c6d8;--r:12px;display:flex;flex-direction:column;gap:18px}
 .stk [hidden]{display:none!important}
 .stk h2{font-size:16px;font-weight:600;margin:0 0 8px}
 .stk .muted{color:var(--muted);font-size:13px}
@@ -14,8 +14,8 @@
 .stk .tile.ok .big{color:var(--ok)}
 .stk .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
 .stk .pills{display:flex;flex-wrap:wrap;gap:8px}
-.stk .pills button{font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
-.stk .pills button[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.stk .pills button{font:inherit;font-size:13px;padding:5px 12px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:var(--navy);cursor:pointer}
+.stk .pills button[aria-pressed=true]{background:var(--navy);color:#fff;border-color:var(--navy)}
 .stk .bars .row{display:grid;grid-template-columns:minmax(90px,38%) 1fr auto;gap:8px;align-items:center;margin:6px 0;font-size:13px}
 .stk .bars .lab{text-align:right;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stk .bars .track{height:18px;border-radius:4px;overflow:hidden}
@@ -24,15 +24,16 @@
 .stk .bars .fill.dim{background:var(--bar2)}
 .stk .bars .val{font-variant-numeric:tabular-nums;white-space:nowrap}
 .stk .tablewrap{overflow-x:auto}
-.stk table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+.stk table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 .stk th{text-align:left;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line);padding:6px 8px;white-space:nowrap}
 .stk td{border-bottom:1px solid var(--line);padding:6px 8px;vertical-align:top}
 .stk td.n,.stk th.n{text-align:right;white-space:nowrap}
 .stk .pill{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:12px;white-space:nowrap}
 .stk .pill.ok{background:var(--ok-bg);color:var(--ok-fg);border-color:transparent}
 .stk .note{font-size:13px;color:var(--muted);margin:6px 0 0}
-.stk input,.stk select{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);width:100%}
-.stk button.primary{font:inherit;font-weight:600;padding:11px 18px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+.stk input,.stk select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid #c9ced6;border-radius:8px;background:#fff;color:var(--fg);width:100%}
+.stk input[type=checkbox],.stk input[type=radio]{width:auto}
+.stk button.primary{font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;border:1px solid var(--navy);background:var(--navy);color:#fff;cursor:pointer}
 .stk button.primary:disabled{opacity:.5;cursor:default}
 .stk button.link{font:inherit;font-size:13px;background:none;border:0;color:var(--accent);cursor:pointer;padding:0;text-decoration:underline}
 .stk label{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
@@ -109,9 +110,9 @@
 .stk .lrow input[type=number]{width:64px}
 .stk .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .stk textarea{width:100%;min-height:60px;font:inherit}
-.stk button.sec{font:inherit;font-size:14px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+.stk button.sec{font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:var(--navy);cursor:pointer}
 .stk button.sec:disabled{opacity:.5}
-.stk a.btnlink{display:inline-block;text-decoration:none;font-weight:600;padding:11px 18px;border-radius:10px;background:var(--accent);color:#fff}
+.stk a.btnlink{display:inline-block;text-decoration:none;font-size:14px;padding:8px 14px;border-radius:8px;background:var(--navy);color:#fff}
 .stk .lrow input[type=checkbox]{width:20px;height:20px;margin-top:2px}
 @media (max-width:520px){.stk .cmp{grid-template-columns:1fr}}
 .stk .card > .big{font-size:22px;font-variant-numeric:tabular-nums}
@@ -130,3 +131,4 @@
 .stk label.drop:focus-within{outline:2px solid #2563eb;outline-offset:2px}
 .stk .emptystate h2{margin-top:0}
 .stk .pills button.ended{opacity:.55}
+.stk #full{display:flex;flex-direction:column;gap:18px}

@@ -56,7 +56,7 @@
       <tbody>{% for t in stock.stores %}<tr><td>{{ t.store }}</td><td class="r num">{{ t.value|inr }}</td><td class="r num">{{ t.old|inr }}{% if t.value %} <span class="muted small">{{ (100 * t.old / t.value)|round|int }}%</span>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
     {% set mv = stock.stores|sum(attribute='move') %}
-    {% if mv %}<p class="small" style="margin:8px 0 0"><span class="pill good">Move now</span> {{ mv }} piece{{ 's' if mv != 1 }} to send to the other store.</p>{% endif %}
+    {% if mv %}<p class="small" style="margin:8px 0 0"><span class="pill good">Move now</span> {{ mv|round|int }} piece{{ 's' if mv != 1 }} to send to the other store.</p>{% endif %}
     {% else %}
     <p class="muted" style="margin:10px 0 0">No closing stock reports yet.</p>
     {% endif %}

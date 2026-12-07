@@ -244,7 +244,9 @@ def login():
             else:
                 db.audit(conn, None, "login.fail", username, ip=client_ip())
             conn.commit()
-    return render_template("login.html", error=error, username=username)
+    stores = [r["display_name"] or r["store"] for r in
+              db.get_db().execute("SELECT store, display_name FROM stores ORDER BY store")]
+    return render_template("login.html", error=error, username=username, stores=stores)
 
 
 @bp.post("/logout")

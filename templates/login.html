@@ -1,7 +1,12 @@
 {% extends "base.html" %}
 {% block title %}Sign in · Attendance{% endblock %}
 {% block body %}
-<div class="login card">
+<div class="login">
+<div class="loginhead">
+  <div class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+  <div><div class="lname">Attendance &amp; Stock</div>{% if stores %}<div class="small muted">{{ stores|join(' · ') }}</div>{% endif %}</div>
+</div>
+<div class="card">
   <h1>Sign in</h1>
   <p class="sub">Use the username and password you were given.</p>
   {% if error %}<div class="msg error" role="alert">{{ error }}</div>{% endif %}
@@ -15,5 +20,6 @@
     <label class="check"><input type="checkbox" name="remember"> Keep me signed in (not on a shared PC)</label>
     <div style="margin-top:12px"><button type="submit">Sign in</button></div>
   </form>
+</div>
 </div>
 {% endblock %}
