@@ -47,6 +47,7 @@ if errorlevel 1 (
 )
 
 call "%GIT%" pull --ff-only >> "%LOG%" 2>&1
+if errorlevel 1 call :take_github
 if errorlevel 1 (
     call :log "FAILED: git pull did not complete - see the lines above."
     findstr /C:"dubious ownership" "%LOG%" >nul 2>&1 && (
@@ -70,4 +71,15 @@ exit /b 0
 :log
 echo [%DATE% %TIME:~0,8%] %~1
 echo [%DATE% %TIME:~0,8%] %~1>> "%LOG%"
+exit /b 0
+
+REM If GitHub's history was rewritten, a fast-forward pull can't work. Nothing
+REM here was edited by hand (checked above), so take GitHub's version as it is.
+REM Settings, reports and logs aren't tracked by git, so they're untouched.
+:take_github
+call :log "The normal update didn't fit, GitHub's history changed - taking GitHub's version."
+call "%GIT%" fetch origin >> "%LOG%" 2>&1
+if errorlevel 1 exit /b 1
+call "%GIT%" reset --hard origin/main >> "%LOG%" 2>&1
+if errorlevel 1 exit /b 1
 exit /b 0
