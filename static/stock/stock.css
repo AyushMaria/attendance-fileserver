@@ -88,3 +88,29 @@
 .stk .rqty b{font-size:20px}
 .stk .small{font-size:13px}
 .stk .why{color:var(--muted)}
+.stk a.banner{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;text-decoration:none;color:var(--fg);border-color:var(--accent)}
+.stk a.banner.overdue{border-color:var(--bad)}
+.stk a.banner span{color:var(--muted);font-size:14px}
+.stk .stat{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.stk .stat.pending,.stk .stat.late{color:var(--bad);border-color:var(--bad)}
+.stk .stat.approved,.stk .stat.returned,.stk .stat.part{color:var(--warn);border-color:var(--warn)}
+.stk .stat.in_transit{color:var(--accent);border-color:var(--accent)}
+.stk .stat.received{color:var(--ok);border-color:var(--ok)}
+.stk .olist{display:flex;flex-direction:column}
+.stk .orow{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;color:var(--fg)}
+.stk .orow:last-child{border-bottom:0}
+.stk .orow .r{text-align:right;white-space:nowrap}
+.stk .flag{color:var(--bad)}
+.stk .why2{color:var(--ok)}
+.stk .cmp{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stk .cmp .big{font-size:22px;font-variant-numeric:tabular-nums}
+.stk .lrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line)}
+.stk .lrow input[type=number]{width:64px}
+.stk .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stk textarea{width:100%;min-height:60px;font:inherit}
+.stk button.sec{font:inherit;font-size:14px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+.stk button.sec:disabled{opacity:.5}
+.stk a.btnlink{display:inline-block;text-decoration:none;font-weight:600;padding:11px 18px;border-radius:10px;background:var(--accent);color:#fff}
+.stk .lrow input[type=checkbox]{width:20px;height:20px;margin-top:2px}
+@media (max-width:520px){.stk .cmp{grid-template-columns:1fr}}
+.stk .card > .big{font-size:22px;font-variant-numeric:tabular-nums}

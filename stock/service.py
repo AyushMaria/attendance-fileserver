@@ -140,6 +140,9 @@ def upload(user, conn, body):
            "rows": slim(kind, rows)}
     doc["hash"] = rows_hash(doc["rows"])
     save_report(conn, store_id, kind, doc)
+    if kind == "stock":
+        from .order_service import track_stock
+        track_stock(conn, store_id, doc)
     return {"ok": True, "store": s["name"], "kind": kind, "rows": len(doc["rows"]), "reportDate": doc["reportDate"],
             "uploaded_at": doc["uploaded_at"]}, 200
 
@@ -345,4 +348,7 @@ def email_import(conn, body):
            "source": {"from": sender[:120], "email_date": email_date, "messageId": message_id},
            "hash": h, "rows": slim_rows}
     save_report(conn, store_id, kind, doc)
+    if kind == "stock":
+        from .order_service import track_stock
+        track_stock(conn, store_id, doc)
     return done("saved", kind=kind, store=s["name"], rows=len(slim_rows), report_date=doc["reportDate"])

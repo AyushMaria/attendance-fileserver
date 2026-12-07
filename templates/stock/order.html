@@ -1,0 +1,136 @@
+{% extends "stock/_base.html" %}
+{% block title %}Watch order · Stock · Attendance{% endblock %}
+{% block stock %}
+  <div>
+    <div class="topbar"><h1 id="title">Watch order</h1><nav class="nav"><a href="{{ url_for('stock.orders_page') }}">← All orders</a></nav></div>
+    <p class="muted" id="meta" style="margin:4px 0 0"></p>
+  </div>
+  <div id="notice"></div>
+  <div id="main"></div>
+  <div class="card"><h2>History</h2><div class="olist" id="events"></div></div>
+{% endblock %}
+{% block stock_scripts %}
+<script>
+const OID={{ oid }};
+const API='{{ url_for('stock.api_orders') }}/'+OID;
+const FILE='{{ url_for('stock.orders_page') }}/'+OID+'/file';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const inr=v=>{const a=Math.abs(v||0);if(a>=1e7)return '₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return '₹'+(a/1e5).toFixed(2)+' L';return '₹'+Math.round(a).toLocaleString('en-IN');};
+const n=v=>(Math.round((v||0)*10)/10).toLocaleString('en-IN');
+const day=s=>s?new Date(String(s).slice(0,10)+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'';
+const when=s=>s?new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
+const LINE={waiting:'Waiting',part:'Part received',received:'Received',not_supplied:'Not supplied'};
+const STATUS={pending:'Waiting for approval',returned:'Sent back',approved:'Approved',in_transit:'On the way',received:'Received',closed:'Closed',cancelled:'Cancelled'};
+let O=null, view='diff', pick={};
+
+async function load(){
+  const r=await api(API); const b=await r.json();
+  if(!r.ok){$('#main').innerHTML=`<div class="card"><p class="err" style="margin:0">${esc(b.error||'Could not load.')}</p></div>`;return;}
+  O=b.order;
+  pick={}; (O.compare||[]).forEach(c=>{if(c.manager)pick[c.i]=c.manager;});
+  draw();
+}
+async function act(body,btn){
+  if(btn)btn.disabled=true;
+  const r=await api(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const b=await r.json();
+  if(!r.ok){alert(b.error||'That did not work.');if(btn)btn.disabled=false;return;}
+  load();
+}
+
+function draw(){
+  $('#title').textContent=`${O.store_name} order`;
+  const bas=O.basis||{};
+  $('#meta').innerHTML=`<span class="stat ${O.status}">${STATUS[O.status]}</span>${O.late?' <span class="stat late">Late</span>':''}${O.part?' <span class="stat part">Part received</span>':''} · proposal ${day(O.quote_date)} · uploaded by ${esc(O.by)} ${when(O.created_at)}`;
+  const warn=[];
+  if(!bas.has_sales)warn.push('No sales report on file for this store, so the app could not judge what sells.');
+  if(!bas.has_alignment)warn.push('No alignment report loaded, so display gaps are not considered.');
+  let note='';
+  if(O.decision&&O.decision.note)note=`<div class="card"><b>${O.status==='returned'?'Sent back':'Note'} from ${esc(O.decision.by)}:</b> ${esc(O.decision.note)}${O.status==='returned'?'<p class="note" style="margin:6px 0 0">Make the changes in the proposal and upload it again as a new order.</p>':''}</div>`;
+  $('#notice').innerHTML=note+(warn.length&&O.status==='pending'?`<div class="card warn-card">${warn.map(w=>`<p style="margin:0">${w}</p>`).join('')}</div>`:'');
+  $('#main').innerHTML='';
+  if(O.status==='pending'||O.status==='returned'||O.status==='cancelled')drawCompare();
+  else drawTracking();
+  $('#events').innerHTML=(O.events||[]).slice().reverse().map(e=>`<div class="orow"><div>${esc(e.what)}${e.note?`<div class="muted small">“${esc(e.note)}”</div>`:''}</div><div class="r muted small">${esc(e.by)}<br>${when(e.at)}</div></div>`).join('');
+}
+
+function drawCompare(){
+  const T=O.totals, C=O.compare||[];
+  const cnt={diff:C.filter(c=>c.side!=='both'||c.qty_differs).length,manager:C.filter(c=>c.side==='manager').length,app:C.filter(c=>c.side==='app').length,both:C.filter(c=>c.side==='both').length};
+  const flagged=C.filter(c=>c.flags.length).length;
+  const tile=(t,x,extra='')=>`<div class="card"><div class="muted small">${t}</div><div class="big">${inr(x.cost)}</div><div class="small">${x.lines} designs · ${n(x.pcs)} pcs · ${inr(x.mrp)} MRP${extra}</div></div>`;
+  let h=`<div class="cmp">${tile("Manager's order",T.manager,flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')}${tile("App's pick",T.app)}</div>
+    <p class="note">Budget ${inr(O.budget)} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}.${(O.basis||{}).sales_through?` Sales up to ${day(O.basis.sales_through)}.`:''}${(O.basis||{}).alignment_date?` Display norms from ${day(O.basis.alignment_date)}.`:''}</p>`;
+  h+=`<div class="card"><div class="pills" id="views">${[['diff','Differences'],['manager','Manager only'],['app','App only'],['both','Both picked']].map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===view}">${l} <span class="tag">${cnt[k]}</span></button>`).join('')}</div>
+    ${O.can_decide?'<p class="note">Tick the lines to order and set quantities, then approve your selection. It starts as the manager\'s order.</p>':''}
+    <div id="lines"></div></div>`;
+  if(O.can_decide){
+    h+=`<div class="card"><h2>Decide</h2>
+      <div class="field"><label for="note">Note (shown to the manager; needed to send back)</label><textarea id="note"></textarea></div>
+      <div class="actions"><button class="primary" id="apSel">Approve my selection (<span id="selSum"></span>)</button>
+      <button class="sec" id="apMgr">Approve manager's</button><button class="sec" id="apApp">Approve app's</button><button class="sec" id="back">Send back</button></div></div>`;
+  }
+  if(O.can_cancel)h+=`<p><button class="link" id="cancel">Cancel this order</button></p>`;
+  $('#main').innerHTML=h;
+  document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>{view=b.dataset.v;drawCompare();});
+  drawLines();
+  if(O.can_decide){
+    const note=()=>$('#note').value.trim();
+    $('#apSel').onclick=e=>act({action:'approve',mode:'custom',lines:pick,note:note()},e.target);
+    $('#apMgr').onclick=e=>act({action:'approve',mode:'manager',note:note()},e.target);
+    $('#apApp').onclick=e=>act({action:'approve',mode:'app',note:note()},e.target);
+    $('#back').onclick=e=>{if(!note()){alert('Add a note saying what to change.');return;}act({action:'return',note:note()},e.target);};
+    selSum();
+  }
+  if($('#cancel'))$('#cancel').onclick=e=>{if(confirm('Cancel this order?'))act({action:'cancel'},e.target);};
+}
+function selSum(){
+  if(!$('#selSum'))return;
+  const byI={}; O.compare.forEach(c=>byI[c.i]=c);
+  let pcs=0,cost=0; for(const [i,q] of Object.entries(pick)){if(!q||!byI[i])continue;pcs+=q;cost+=q*byI[i].cost;}
+  $('#selSum').textContent=`${n(pcs)} pcs · ${inr(cost)}`;
+}
+function drawLines(){
+  const C=(O.compare||[]).filter(c=>view==='diff'?(c.side!=='both'||c.qty_differs):c.side===view);
+  const side={manager:'Manager only',app:'App only',both:'Both'};
+  $('#lines').innerHTML=C.map(c=>{
+    const facts=[`Sold ${n(c.s90)} here / ${n(c.o90)} other store (90 days)`,c.site?`${n(c.site)} in store`:'',c.dg?`${esc(c.dg)}${c.fill!=null?' '+Math.round(c.fill*100)+'% full':''}`:'',c.rank?esc(c.rank.toLowerCase()):''].filter(Boolean).join(' · ');
+    const qtys=`Manager ${n(c.manager)} · App ${n(c.app)}`;
+    const ctl=O.can_decide?`<input type="checkbox" data-i="${c.i}" ${pick[c.i]?'checked':''} aria-label="Order ${esc(c.sku)}">`:'';
+    const qin=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${pick[c.i]||c.manager||c.app||1}" aria-label="Quantity">`:'';
+    return `<div class="lrow">${ctl||'<span></span>'}<div><b>${esc(c.sku)}</b> <span class="muted">${esc(c.brand_name)} · ${inr(c.mrp)} MRP</span> <span class="tag">${side[c.side]}</span>
+      <div class="small">${facts}</div><div class="small muted">${qtys}${c.qty_differs?' · quantities differ':''}</div>
+      ${c.flags.map(f=>`<div class="small flag">⚠ ${esc(f)}</div>`).join('')}${c.side!=='manager'&&c.reasons.length?`<div class="small why2">App: ${esc(c.reasons.join(' · '))}</div>`:''}</div>${qin}</div>`;
+  }).join('')||'<p class="muted">Nothing here.</p>';
+  document.querySelectorAll('#lines [data-i]').forEach(cb=>cb.onchange=()=>{const i=cb.dataset.i;const q=Number(document.querySelector(`[data-q="${i}"]`).value||1);if(cb.checked)pick[i]=q;else delete pick[i];selSum();});
+  document.querySelectorAll('#lines [data-q]').forEach(inp=>inp.oninput=()=>{const i=inp.dataset.q;const cb=document.querySelector(`[data-i="${i}"]`);const q=Number(inp.value||0);if(q>0){pick[i]=q;cb.checked=true;}else{delete pick[i];cb.checked=false;}selSum();});
+}
+
+function drawTracking(){
+  const F=O.final_totals||{}, L=O.tracking||[];
+  let h=`<div class="card"><div class="muted small">Approved by ${esc((O.decision||{}).by)} ${when((O.decision||{}).at)}</div><div class="big">${inr(F.cost)}</div><div class="small">${F.lines} designs · ${n(F.pcs)} pcs · ${inr(F.mrp)} MRP${O.status!=='approved'?` · ${n(O.received_pcs)} of ${n(O.pcs)} pcs in`:''}</div></div>`;
+  if(O.status==='approved'){
+    h+=`<div class="card"><h2>Email it to Titan's CFA</h2><p class="note" style="margin:0 0 10px">Download the approved proposal, email it from the store mailbox as usual, then mark it sent.</p>
+      <div class="actions"><a class="primary btnlink" href="${FILE}">Download approved proposal</a><a class="link" href="${FILE}?only=1">Only the chosen lines</a></div>
+      ${O.can_send?'<div class="actions" style="margin-top:12px"><button class="primary" id="sent">I\'ve emailed it to the CFA</button></div>':''}</div>`;
+  }
+  if(O.status!=='approved'){
+    h+=`<div class="card"><h2>Deliveries</h2><p class="note" style="margin:0 0 8px">Ticked off automatically when the watch shows up in the next closing stock. You can also set what arrived by hand.</p>
+      ${L.map(t=>`<div class="lrow"><span></span><div><b>${esc(t.sku)}</b> <span class="muted">${inr(t.mrp)} MRP</span>
+        <div class="small">${LINE[t.status]} · ${n(t.received)} of ${n(t.qty)}</div></div>
+        ${O.can_receive?`<input type="number" min="0" max="${t.qty}" step="1" data-r="${t.i}" value="${t.received}" aria-label="Received">`:''}</div>`).join('')}
+      ${O.can_receive?'<div class="actions" style="margin-top:12px"><button class="primary" id="saveRecv">Save received</button><button class="sec" id="allIn">Everything arrived</button><button class="sec" id="close">Close the rest as not supplied</button></div>':''}
+      <p class="note"><a class="link" href="${FILE}">Download the approved proposal again</a></p></div>`;
+  }
+  if(O.can_cancel)h+=`<p><button class="link" id="cancel">Cancel this order</button></p>`;
+  $('#main').innerHTML=h;
+  if($('#sent'))$('#sent').onclick=e=>act({action:'sent'},e.target);
+  if($('#saveRecv'))$('#saveRecv').onclick=e=>{const lines={};document.querySelectorAll('[data-r]').forEach(x=>lines[x.dataset.r]=Number(x.value||0));act({action:'receive',lines},e.target);};
+  if($('#allIn'))$('#allIn').onclick=e=>act({action:'receive',all:true},e.target);
+  if($('#close'))$('#close').onclick=e=>{if(confirm('Close everything not yet received as not supplied?'))act({action:'close'},e.target);};
+  if($('#cancel'))$('#cancel').onclick=e=>{if(confirm('Cancel this order?'))act({action:'cancel'},e.target);};
+}
+load();
+</script>
+{% endblock %}

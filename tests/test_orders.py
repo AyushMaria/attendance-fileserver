@@ -1,0 +1,243 @@
+"""Watch orders: reading Titan's proposal, the app's pick, the comparison, owner approval,
+the file for the CFA, delivery tracking from closing stock, and the alignment report."""
+
+import io
+import json
+from datetime import date, timedelta
+
+import openpyxl
+
+from stock import orders as O
+from stock.alignment import build as build_alignment
+from stock.quote import build_file, parse_quote
+from tests.test_stock import upload, world  # noqa: F401  (world is a fixture)
+
+HEAD = ("QuotationNo,QuotationDate,QuotationItemNo,TOCLocation,CustomerCode,CustomerName,Material,Batch,Brand,"
+        "QuotationQuantity,MRP,TotalMRP,MOP,TotalMOP,NetValue,OrginLoc,ApprovedQuantity")
+
+
+def proposal(lines, store="WTAMW"):
+    """lines: (material, brand, qty, mrp, approved)"""
+    out = [HEAD]
+    for n, (sku, brand, qty, mrp, appr) in enumerate(lines, 1):
+        net = round(mrp * qty * 0.74, 2)
+        out.append(f"260255358,20261205,{n},{store},1118979,TRADELYNK,{sku},,{brand},{qty},{mrp},{mrp * qty},"
+                   f"{mrp},{mrp * qty},{net},WPUN1008,{appr if appr else ''}")
+    return ("\r\n".join(out) + "\r\n").encode()
+
+
+def sale(sku, n, day="2026-11-20", code="TI", brand="TITAN"):
+    end = date.fromisoformat(day)
+    return [{"sku": sku, "date": (end - timedelta(days=i)).isoformat(), "type": "INV", "brand": brand,
+             "brand_code": code, "cro": "Ram", "qty": 1, "mrp": 10000, "net": 10000} for i in range(n)]
+
+
+def stock(sku, qty, brand="TITAN"):
+    return {"sku": sku, "desc": "Watch", "brand": brand, "qty": qty, "ucp": 10000, "value": 10000 * qty}
+
+
+# ---- the proposal file ------------------------------------------------------------------------
+
+def test_proposal_reads_and_writes_back_unchanged():
+    raw = proposal([("NU1805NM01", "TI", 1, 9045, 1), ("TH1782756", "BR", 1, 15999, 0)])
+    q = parse_quote(raw)
+    assert q["store"] == "mall" and q["date"] == "2026-12-05" and q["quote_nos"] == ["260255358"]
+    assert [ln["approved"] for ln in q["lines"]] == [1, 0] and q["lines"][0]["cost"] == round(9045 * 0.74, 2)
+    assert build_file(q["header"], q["rows"], {0: 1}).encode() == raw          # same file back
+    out = build_file(q["header"], q["rows"], {1: 2}).splitlines()
+    assert out[1].endswith("WPUN1008,") and out[2].endswith("WPUN1008,2")
+    assert len(build_file(q["header"], q["rows"], {1: 2}, only_chosen=True).splitlines()) == 2
+    assert "error" in parse_quote(b"a,b\n1,2\n")
+
+
+# ---- the app's pick ------------------------------------------------------------------------
+
+def ctx_for(sales_here=(), sales_other=(), stock_rows=(), groups=None, skus=None, on_order=None, cfg=None):
+    reports = {"mall": {"sales": {"rows": list(sales_here)}, "stock": {"rows": list(stock_rows)}},
+               "nirala": {"sales": {"rows": list(sales_other)}}}
+    al = {"stores": {"mall": {"groups": groups or []}}, "skus": skus or {}}
+    return O.context("mall", reports, al, on_order or {}, O.settings(cfg), on_order or {})
+
+
+def lines_of(*specs):
+    return [{"i": i, "sku": s, "brand": b, "qty": q, "approved": a, "mrp": c / 0.74, "cost": c}
+            for i, (s, b, q, c, a) in enumerate(specs)]
+
+
+def test_pick_ranks_by_sales_and_leaves_out_the_wrong_lines():
+    L = lines_of(("A1", "TI", 1, 10000, 0), ("B1", "TI", 1, 10000, 0), ("C1", "TI", 1, 10000, 0),
+                 ("D1", "TI", 1, 10000, 0), ("E1", "TI", 2, 10000, 0), ("F1", "TI", 1, 10000, 0))
+    ctx = ctx_for(sales_here=sale("A1", 2) + sale("B1", 1) + sale("C1", 1) + sale("E1", 7) + sale("F1", 1),
+                  sales_other=sale("D1", 3),
+                  stock_rows=[stock("C1", 1)], on_order={"F1": 1})
+    picks, facts, spent = O.shortlist(L, ctx, 1_000_000)
+    assert set(picks) == {0, 1, 3, 4}            # C1 already in store and slow, F1 already on order
+    assert picks[4]["qty"] == 2                  # sold 7 here: two pieces
+    assert picks[3]["reasons"] == ["3 at Titan Nirala"]
+    assert spent == 50000
+
+
+def test_budget_and_new_design_share():
+    L = lines_of(("A1", "TI", 1, 120000, 0), ("B1", "TI", 1, 100000, 0), ("C1", "TI", 1, 90000, 0),
+                 ("N1", "TI", 1, 25000, 0), ("N2", "TI", 1, 40000, 0))
+    groups = [{"dg": "TI-GCLSQ", "norm": 10, "have": 5, "fill": 0.5, "gap": 5, "merch": 8}]
+    skus = {k: ["TI-GCLSQ", "SUPERHEAD", ""] for k in ("N1", "N2", "A1", "B1", "C1")}
+    ctx = ctx_for(sales_here=sale("A1", 3) + sale("B1", 2) + sale("C1", 1), groups=groups, skus=skus)
+    picks, _, spent = O.shortlist(L, ctx, 300000)
+    # A1 + B1 = 220k; C1 (90k) would pass 300k; N1 fits the 10% (30k) new-design share, N2 doesn't
+    assert set(picks) == {0, 1, 3} and spent == 245000
+    assert "New design, Titan rank Superhead" in picks[3]["reasons"]
+
+
+def test_display_group_room_unless_proven():
+    L = lines_of(("A1", "TI", 1, 1000, 0), ("B1", "TI", 1, 1000, 0), ("C1", "TI", 1, 1000, 0))
+    groups = [{"dg": "TI-EDGE", "norm": 10, "have": 9, "fill": 0.9, "gap": 1, "merch": 12}]
+    skus = {k: ["TI-EDGE", "BELLY", ""] for k in ("A1", "B1", "C1")}
+    ctx = ctx_for(sales_here=sale("A1", 5) + sale("B1", 1) + sale("C1", 1), groups=groups, skus=skus)
+    picks, _, _ = O.shortlist(L, ctx, 1_000_000)
+    assert set(picks) == {0}                     # A1 (proven, 5 sold) goes in and fills the one free slot; B1, C1 wait
+
+
+def test_flags_on_the_managers_lines():
+    L = lines_of(("TH1", "BR", 1, 12000, 1), ("A1", "TI", 1, 10000, 1))
+    groups = [{"dg": "TOMMY", "norm": 60, "have": 61, "fill": 1.0, "gap": 0, "merch": 233}]
+    ctx = ctx_for(sales_here=sale("A1", 3) + sale("TH9", 1, code="BR", brand="TOMMY HILFIGER"),
+                  stock_rows=[stock("TH5", 10, "TOMMY HILFIGER"), stock("A1", 1)],
+                  groups=groups, skus={"TH1": ["TOMMY", "TAIL", ""]})
+    picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
+    rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
+    assert rows["TH1"]["side"] == "manager"
+    assert rows["TH1"]["flags"] == ["No sale at either store in 90 days", "TOMMY display already full (61 of 60)",
+                                    "TOMMY HILFIGER: 30 months of stock in store"]
+    assert rows["A1"]["side"] == "both" and rows["A1"]["flags"] == []   # in store, but sells 3 a month
+
+
+# ---- the flow, through the site ------------------------------------------------------------
+
+def post_proposal(c, raw, store=None):
+    data = {"file": (io.BytesIO(raw), "proposal.csv")}
+    if store:
+        data["store"] = store
+    return c.post("/stock/api/orders", data=data, content_type="multipart/form-data")
+
+
+def test_upload_approve_send_and_track(world, as_user, conn):  # noqa: F811
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    assert upload(mgr, "mall", "sales", sale("NU1805NM01", 4) + sale("NU2656WM01", 2)).status_code == 200
+    assert upload(mgr, "mall", "stock", [stock("NM9999SL01", 3)], reportDate="2026-12-01").status_code == 200
+
+    raw = proposal([("NU1805NM01", "TI", 1, 9045, 0), ("NU2656WM01", "TI", 1, 3185, 1), ("TH1782756", "BR", 1, 15999, 1)])
+    assert post_proposal(mgr, proposal([("NU1805NM01", "TI", 1, 9045, 0)])).status_code == 400   # nothing approved
+    assert post_proposal(mgr, raw, "nirala").status_code == 400                                  # wrong store
+    assert post_proposal(as_user(world["nirala_mgr"]), raw).status_code == 403
+    r = post_proposal(mgr, raw)
+    assert r.status_code == 200
+    oid = r.get_json()["id"]
+
+    d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
+    assert d["status"] == "pending" and d["can_decide"]
+    sides = {c["sku"]: c["side"] for c in d["compare"]}
+    assert sides == {"NU1805NM01": "app", "NU2656WM01": "both", "TH1782756": "manager"}
+    assert as_user(world["nirala_mgr"]).get(f"/stock/api/orders/{oid}").status_code == 404
+    assert as_user(world["cro"]).get("/stock/orders").status_code == 404
+    assert mgr.post(f"/stock/api/orders/{oid}", json={"action": "approve", "mode": "manager"}).status_code == 403
+    assert mgr.get(f"/stock/orders/{oid}/file").status_code == 404                               # not approved yet
+    assert "waiting for your approval" in owner.get("/stock").get_data(as_text=True)
+    assert owner.post(f"/stock/api/orders/{oid}", json={"action": "return"}).status_code == 400  # needs a note
+
+    # Owner keeps the shared line, swaps Tommy for the app's pick
+    r = owner.post(f"/stock/api/orders/{oid}", json={"action": "approve", "mode": "custom", "lines": {"0": 1, "1": 1}})
+    assert r.status_code == 200 and r.get_json()["status"] == "approved"
+    f = mgr.get(f"/stock/orders/{oid}/file")
+    rows = f.get_data(as_text=True).splitlines()
+    assert f.status_code == 200 and rows[1].endswith(",1") and rows[2].endswith(",1") and rows[3].endswith("WPUN1008,")
+    assert mgr.post(f"/stock/api/orders/{oid}", json={"action": "sent"}).get_json()["status"] == "in_transit"
+
+    # Next day: one NU1805NM01 arrived and sold the same day, NU2656WM01 not yet; a stranger arrived too
+    upload(mgr, "mall", "sales", sale("NU1805NM01", 4) + sale("NU2656WM01", 2) + sale("NU1805NM01", 1, "2026-12-02"))
+    upload(mgr, "mall", "stock", [stock("NM9999SL01", 3), stock("NU4444SL01", 2)], reportDate="2026-12-02")
+    d = mgr.get(f"/stock/api/orders/{oid}").get_json()["order"]
+    assert d["status"] == "in_transit" and d["part"] and d["received_pcs"] == 1
+    lst = mgr.get("/stock/api/orders").get_json()
+    assert [(a["sku"], a["qty"]) for a in lst["arrivals"]] == [("NU4444SL01", 2)]
+    aid = lst["arrivals"][0]["id"]
+    assert mgr.post("/stock/api/arrivals", json={"id": aid}).status_code == 200
+    assert mgr.get("/stock/api/orders").get_json()["arrivals"] == []
+
+    # The rest never comes: close it
+    r = mgr.post(f"/stock/api/orders/{oid}", json={"action": "close"})
+    assert r.get_json()["status"] == "closed"
+    d = mgr.get(f"/stock/api/orders/{oid}").get_json()["order"]
+    assert {t["sku"]: t["status"] for t in d["tracking"]} == {"NU1805NM01": "received", "NU2656WM01": "not_supplied"}
+
+
+def test_received_by_hand_late_and_transfers(world, as_user, conn):  # noqa: F811
+    owner, mgr, nmgr = as_user(world["owner"]), as_user(world["mall_mgr"]), as_user(world["nirala_mgr"])
+    upload(mgr, "mall", "sales", sale("NU1805NM01", 4))
+    oid = post_proposal(mgr, proposal([("NU1805NM01", "TI", 2, 9045, 2)])).get_json()["id"]
+    owner.post(f"/stock/api/orders/{oid}", json={"action": "approve", "mode": "manager"})
+    mgr.post(f"/stock/api/orders/{oid}", json={"action": "sent"})
+    # sent 12 days ago -> late
+    row = conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()
+    doc = json.loads(row["doc"])
+    doc["sent"]["at"] = (date.today() - timedelta(days=12)).isoformat() + "T10:00:00.000Z"
+    conn.execute("UPDATE stock_orders SET doc=? WHERE id=?", (json.dumps(doc), oid))
+    conn.commit()
+    assert mgr.get(f"/stock/api/orders/{oid}").get_json()["order"]["late"]
+    r = mgr.post(f"/stock/api/orders/{oid}", json={"action": "receive", "lines": {"0": 2}})
+    assert r.get_json()["status"] == "received"
+
+    # A design leaves Nirala and turns up at the Mall: flagged as a likely transfer
+    upload(nmgr, "nirala", "stock", [stock("NU7777SL01", 2)], reportDate="2026-12-01")
+    upload(mgr, "mall", "stock", [stock("NM9999SL01", 1)], reportDate="2026-12-01")
+    upload(nmgr, "nirala", "stock", [stock("NU7777SL01", 1)], reportDate="2026-12-02")
+    upload(mgr, "mall", "stock", [stock("NM9999SL01", 1), stock("NU7777SL01", 1)], reportDate="2026-12-02")
+    arr = owner.get("/stock/api/orders").get_json()["arrivals"]
+    assert arr[0]["sku"] == "NU7777SL01" and arr[0]["hint"] == "Likely a transfer from Titan Nirala"
+
+
+def test_settings_and_alignment_upload(world, as_user):  # noqa: F811
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    assert mgr.post("/stock/api/order-settings", json={"budget": {"mall": 1}}).status_code == 403
+    r = owner.post("/stock/api/order-settings", json={"budget": {"mall": 250000}, "new_share": 0.2, "late_days": 7})
+    assert r.get_json()["settings"]["budget"]["mall"] == 250000 and r.get_json()["settings"]["late_days"] == 7
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Active Line"
+    ws.append([None, None, "WDJCE"])
+    ws.append([])
+    ws.append(["L.SKU", "SKU Description", "UCP", "Item Category"])
+    ws.append(["NU9999SL01", "TI-WATCH", 5000, "SUPERHEAD"])
+    ws = wb.create_sheet("Buffers")
+    ws.append(["Stock Location", "SKU", "DG", "Item Category", "Product Status", "Buffer Size"])
+    ws.append(["WTAMW", "NU2656WM01", "TI-LKARI", "HEAD", "Fast Seller", 1])
+    ws = wb.create_sheet("Alignment")
+    ws.append([None, None, None, 140000])
+    ws.append(["Store Code", "Channel", "Store Category", "Priority", "Display Group", "AUCP", "Display Norms",
+               "Display Value", "Mercha0dise Count", "Total Merchandise Align%", "Total Merchandise Gap", "Total SAS",
+               "SAS Count", "Total SAS Align%", "Total SAS + SIT", "SAS + SIT Count"])
+    ws.append(["WTAMW", "WOT", "C", "P2", "TI-LKARI", 3027, 40, 1, 55, 1, 15, 9, 9, 0.2, 10, 10])
+    ws.append(["WXXXW", "WOT", "C", "P2", "TI-LKARI", 3027, 40, 1, 55, 1, 15, 9, 9, 0.2, 10, 10])
+    out = io.BytesIO()
+    wb.save(out)
+    r = mgr.post("/stock/api/alignment", data={"file": (io.BytesIO(out.getvalue()), "West2 Merchandise Alignment Report 011226.xlsx")},
+                 content_type="multipart/form-data")
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()["date"] == "2026-12-01" and r.get_json()["stores"] == {"mall": 1}
+    al = owner.get("/stock/api/orders").get_json()["alignment"]
+    assert al["date"] == "2026-12-01"
+    bad = mgr.post("/stock/api/alignment", data={"file": (io.BytesIO(b"nope"), "x.xlsb")}, content_type="multipart/form-data")
+    assert bad.status_code == 400
+
+
+def test_alignment_build_keeps_our_stores_and_a_design_map():
+    a = build_alignment({
+        "Alignment": iter([[None], ["Store Code", "Display Group", "Display Norms", "Mercha0dise Count", "SAS + SIT Count"],
+                           ["WTLMW", "TI-GSMRT", 35, 26, 21], ["OTCBE", "CLOCKS", 12, 30, 27]]),
+        "Buffers": iter([["SKU", "DG", "Item Category", "Product Status"], ["NU2656WM01", "TI-LKARI", "HEAD", "EOL"]]),
+        "Active Line": iter([[None], [None], ["L.SKU", "Item Category"], ["NU9999SL01", "SUPERHEAD"]]),
+    })
+    assert a["stores"] == {"nirala": {"groups": [{"dg": "TI-GSMRT", "norm": 35, "merch": 26, "have": 21,
+                                                  "fill": 0.6, "gap": 14}]}}
+    assert a["skus"]["2656WM01"] == ["TI-LKARI", "HEAD", "EOL"] and a["skus"]["9999SL01"] == ["", "SUPERHEAD", ""]
