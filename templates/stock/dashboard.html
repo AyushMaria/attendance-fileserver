@@ -7,6 +7,12 @@
     <p id="lede" class="muted" style="font-size:15px;margin:6px 0 0"></p>
   </div>
   {% if pending %}<a class="card banner{% if pending.overdue %} overdue{% endif %}" href="{{ url_for('stock.orders_page') }}"><b>{{ pending.count }} watch order{{ 's' if pending.count != 1 }} waiting for your approval</b><span>{% if pending.overdue %}One has waited over a day. {% endif %}Review →</span></a>{% endif %}
+  <div class="card emptystate" id="empty" hidden>
+    <h2>No stock reports yet</h2>
+    <p>The dashboard fills in once a store's <b>closing stock</b> report is in. Add the <b>CRO-wise sales</b> report for the salesperson table, and the weekly <b>alignment report</b> (on the Orders tab) for shelf ages and transfer suggestions.</p>
+    <p style="margin:0">{% if stk.can_upload %}<a class="btnlink" href="{{ url_for('stock.upload_page') }}">Upload reports</a> {% endif %}<span class="note">Reports also arrive by email from the stores' Titan mailboxes.</span></p>
+  </div>
+  <div id="full">
   <div class="pills" id="stores"></div>
   <div class="tiles" id="tiles"></div>
 
@@ -19,6 +25,7 @@
   <div class="card"><h2>Move to the other store</h2><p class="note" style="margin:0 0 8px">Over 6 months here, and selling well at the other store. "Move now" when the other store has fewer than Titan's buffer (counting pieces on the way); "Move later" when it already has enough.</p><div class="pills" id="trExport" style="margin:0 0 10px"></div><div class="tablewrap"><table id="tTransfer"></table></div><p class="note" id="trMore"></p></div>
   <div class="card"><h2>Biggest sludge to clear</h2><p class="note" style="margin:0 0 8px">Top 30 items by value that have been on the shelf for over 6 months.</p><div class="tablewrap"><table id="tSludge"></table></div></div>
   <div class="card"><h2>Watch sales by salesperson</h2><p class="note" id="salesNote" style="margin:0 0 8px"></p><div class="tablewrap"><table id="tSales"></table></div></div>
+  </div>
 
   <div class="card"><h2>Reports on file</h2><p class="note" style="margin:0 0 8px">{% if stk.can_upload %}Upload on the <a href="{{ url_for('stock.upload_page') }}">Upload reports</a> page. {% endif %}Reports also arrive by email from the stores' Titan mailboxes. Each new report replaces that store's earlier one of the same kind.</p><div class="tablewrap"><table id="tFiles"></table></div>
     <details id="impWrap" hidden style="margin-top:10px"><summary class="note">Recent email imports</summary><div class="tablewrap"><table id="tImports"></table></div></details>
@@ -94,6 +101,8 @@ function table(el,head,rows,empty){
   el.innerHTML=rows.length?`<thead><tr>${head.map(h=>`<th class="${h.n?'n':''}">${h.t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${head[i].n?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>`:`<tbody><tr><td class="muted">${empty}</td></tr></tbody>`;
 }
 function draw(){
+  const none=!D.stock.length&&!D.sales.length;
+  $('#empty').hidden=!none;$('#full').hidden=none;
   const names=[...new Set(D.files.map(f=>f.store))];
   if(names.length===1)view=names[0];
   $('#stores').innerHTML=(names.length>1?[['all','All stores']]:[]).concat(names.map(n=>[n,n])).map(([id,l])=>`<button data-id="${esc(id)}" aria-pressed="${id===view}">${esc(l)}</button>`).join('');

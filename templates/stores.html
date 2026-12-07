@@ -1,6 +1,25 @@
 {% extends "base.html" %}
 {% from "_macros.html" import csrf %}
 {% block title %}Stores · Attendance{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var tabs = document.querySelectorAll('#storetabs a'), panels = document.querySelectorAll('.tabpanel');
+  if (!tabs.length) return;
+  document.documentElement.classList.add('js-tabs');
+  function show(id) {
+    if (!document.getElementById(id)) id = tabs[0].dataset.tab;
+    panels.forEach(function (p) { p.hidden = p.id !== id; });
+    tabs.forEach(function (t) { t.classList.toggle('on', t.dataset.tab === id); t.setAttribute('aria-current', t.dataset.tab === id ? 'page' : 'false'); });
+    try { sessionStorage.setItem('storeTab', id); } catch (e) {}
+  }
+  tabs.forEach(function (t) { t.addEventListener('click', function (ev) { ev.preventDefault(); history.replaceState(null, '', '#' + t.dataset.tab); show(t.dataset.tab); }); });
+  var start = location.hash.slice(1);
+  if (!start) { try { start = sessionStorage.getItem('storeTab') || ''; } catch (e) {} }
+  show(start);
+})();
+</script>
+{% endblock %}
 {% block body %}
 <h1>Stores</h1>
 <p class="sub">Start time + grace decides who's late. Before closing time, someone who hasn't punched shows as “not in yet”. Changes apply to every day, past ones included.</p>
@@ -13,32 +32,43 @@
 </div>
 {% endif %}
 
-<div class="stack">
+<nav class="tabs" id="storetabs" aria-label="Stores">
+  {% for s in stores %}{% set r = s.row %}<a href="#s-{{ r.store }}" data-tab="s-{{ r.store }}">{{ r.display_name }}{% if not r.sync_key_hash or s.stale or r.clock_warning %} <span class="dot" title="Needs attention"></span>{% endif %}</a>{% endfor %}
+  <a href="#s-new" data-tab="s-new">+ Add a store</a>
+  <a href="#s-all" data-tab="s-all">Every store</a>
+</nav>
+
 {% for s in stores %}
   {% set r = s.row %}
-  <div class="card" id="s-{{ r.store }}">
-    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
+  <section class="tabpanel" id="s-{{ r.store }}">
+    <div class="card">
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;align-items:baseline">
       <h2 style="margin:0">{{ r.display_name }} <span class="muted small">({{ r.store }})</span></h2>
       <span class="small">
-        {% if not r.sync_key_hash %}<span class="pill bad">no sync key yet</span>
-        {% else %}<span class="{{ 'pill warn' if s.stale else 'pill good' }}">synced {{ r.last_sync_at|ago }}</span>{% endif %}
-        {% if r.last_sync_note %}<span class="muted"> · {{ r.last_sync_note }}</span>{% endif %}
-        <span class="muted"> · {{ s.staff }} on device · <a href="{{ url_for('admin.staff_names', store=r.store) }}">names</a></span>
+        {% if r.sync_key_hash %}<span class="{{ 'pill warn' if s.stale else 'pill good' }}">synced {{ r.last_sync_at|ago }}</span>{% endif %}
+        {% if r.last_sync_note %}<span class="muted">{{ ' · ' if r.sync_key_hash }}{{ r.last_sync_note }}</span>{% endif %}
+        <span class="muted">{{ ' · ' if r.sync_key_hash or r.last_sync_note }}{{ s.staff }} on device · <a href="{{ url_for('admin.staff_names', store=r.store) }}">staff names</a></span>
       </span>
     </div>
-    {% if r.clock_warning %}<div class="msg warn" style="margin-top:8px">{{ r.clock_warning }}</div>{% endif %}
-    <form method="post" action="{{ url_for('admin.edit_store', store=r.store) }}" class="row" style="margin-top:10px;align-items:flex-end">
-      {{ csrf() }}
-      <div class="field" style="flex:2 1 160px"><label>Name</label><input type="text" name="display_name" value="{{ r.display_name }}" required></div>
-      <div class="field"><label>Start</label><input type="time" name="start_time" value="{{ r.start_time }}" required></div>
-      <div class="field"><label>Grace (min)</label><input type="number" name="grace_minutes" value="{{ r.grace_minutes }}" min="0" max="120" required></div>
-      <div class="field"><label>Closing</label><input type="time" name="close_time" value="{{ r.close_time }}" required></div>
-      <div class="field" style="flex:0 0 auto"><button type="submit" class="plain">Save</button></div>
-    </form>
-    {% if s.shifts %}<p class="small muted" style="margin:-6px 0 8px">With shifts set, Start and Grace above aren't used for lateness. People who haven't come in show as “not in yet” until closing or the end of the last shift, whichever is later.</p>{% endif %}
+    {% if not r.sync_key_hash %}<div class="msg error" style="margin:10px 0 0"><b>No sync key yet.</b> This store's PC can't send punches until a key is entered under Sync key below.</div>{% endif %}
+    {% if r.clock_warning %}<div class="msg warn" style="margin:10px 0 0">{{ r.clock_warning }}</div>{% endif %}
 
-    <h3 style="font-size:14px;margin:6px 0 6px">Shifts</h3>
-    <p class="small muted" style="margin:0 0 8px">Each day, a person counts as on the shift whose start time is closest to their first punch, and is late after that shift's start + grace.{% if not s.shifts %} No shifts yet, so everyone is judged by the store's start time above.{% endif %}</p>
+    <details class="setting">
+      <summary><span class="sname">Hours</span><span class="sval">{{ r.display_name }} · opens {{ r.start_time }}, {{ r.grace_minutes }} min grace, closes {{ r.close_time }}</span><span class="sedit">Edit</span></summary>
+      <form method="post" action="{{ url_for('admin.edit_store', store=r.store) }}" class="row" style="margin-top:10px;align-items:flex-end">
+        {{ csrf() }}
+        <div class="field" style="flex:2 1 160px"><label>Name</label><input type="text" name="display_name" value="{{ r.display_name }}" required></div>
+        <div class="field"><label>Start</label><input type="time" name="start_time" value="{{ r.start_time }}" required></div>
+        <div class="field"><label>Grace (min)</label><input type="number" name="grace_minutes" value="{{ r.grace_minutes }}" min="0" max="120" required></div>
+        <div class="field"><label>Closing</label><input type="time" name="close_time" value="{{ r.close_time }}" required></div>
+        <div class="field" style="flex:0 0 auto"><button type="submit">Save</button></div>
+      </form>
+      {% if s.shifts %}<p class="small muted" style="margin:0">With shifts set, Start and Grace above aren't used for lateness. People who haven't come in show as “not in yet” until closing or the end of the last shift, whichever is later.</p>{% endif %}
+    </details>
+
+    <details class="setting" {{ 'open' if not s.shifts and false }}>
+      <summary><span class="sname">Shifts</span><span class="sval">{% if s.shifts %}{% for sh in s.shifts %}{{ sh.name }} {{ sh.start.strftime('%H:%M') }}–{{ sh.end.strftime('%H:%M') }}{{ ', ' if not loop.last }}{% endfor %}{% else %}None: everyone is judged by the opening time{% endif %}</span><span class="sedit">Edit</span></summary>
+    <p class="small muted" style="margin:10px 0 8px">Each day, a person counts as on the shift whose start time is closest to their first punch, and is late after that shift's start + grace.{% if not s.shifts %} No shifts yet, so everyone is judged by the store's start time above.{% endif %}</p>
     {% for sh in s.shifts %}
     <div class="row" style="align-items:flex-end">
       <form method="post" action="{{ url_for('admin.shift_action', shift_id=sh.id, action='edit') }}" class="row" style="flex:1 1 auto;align-items:flex-end;margin:0">
@@ -54,7 +84,7 @@
         {{ csrf() }}<button type="submit" class="danger small">Remove</button></form>
     </div>
     {% endfor %}
-    <details class="more" {{ 'open' if not s.shifts }} style="margin-bottom:8px"><summary>Add a shift</summary>
+    <details class="more" style="margin-bottom:4px"><summary>Add a shift</summary>
       <form method="post" action="{{ url_for('admin.add_shift', store=r.store) }}" class="row" style="align-items:flex-end;margin-top:6px">
         {{ csrf() }}
         <div class="field" style="flex:2 1 120px"><label>Shift</label><input type="text" name="name" placeholder="Morning" maxlength="30" required></div>
@@ -64,7 +94,8 @@
         <div class="field" style="flex:0 0 auto"><button type="submit" class="small">Add shift</button></div>
       </form>
     </details>
-    <details class="more" style="margin-bottom:8px" {{ 'open' if r.leave_allowance is not none }}><summary>Leave rules{% if r.leave_allowance is not none %}: {{ r.leave_allowance }} leaves a year{% endif %}{% if not r.uses_weekly_offs %} · no weekly offs{% endif %}{% if not r.uses_comp_offs %} · no comp-offs{% endif %}</summary>
+    </details>
+    <details class="setting"><summary><span class="sname">Leave rules</span><span class="sval">{% if r.leave_allowance is not none %}{{ r.leave_allowance }} leaves a year{% else %}No yearly limit{% endif %} · {{ 'weekly offs' if r.uses_weekly_offs else 'no weekly offs' }} · {{ 'comp-offs' if r.uses_comp_offs else 'no comp-offs' }}</span><span class="sedit">Edit</span></summary>
       <form method="post" action="{{ url_for('admin.store_policy', store=r.store) }}" style="margin-top:6px">
         {{ csrf() }}
         <label class="check"><input type="checkbox" name="uses_weekly_offs" {{ 'checked' if r.uses_weekly_offs }}> Staff have weekly offs</label>
@@ -82,7 +113,7 @@
           {% if r.leave_allowance is not none %}<a href="{{ url_for('admin.leave_tally', store=r.store) }}">Enter the leave tally</a>{% if r.tally_as_of %} (counted up to {{ r.tally_as_of|isodate }}){% endif %}.{% endif %}</p>
       </form>
     </details>
-    <details class="more" style="margin-bottom:8px" {{ 'open' if r.half_day_hours is not none }}><summary>Half days{% if r.half_day_hours is not none %}: under {{ '%g'|format(r.half_day_hours) }} hours{% else %}: off{% endif %}</summary>
+    <details class="setting"><summary><span class="sname">Half days</span><span class="sval">{% if r.half_day_hours is not none %}Under {{ '%g'|format(r.half_day_hours) }} hours, from {{ r.half_day_from|isodate }}{% else %}Off{% endif %}</span><span class="sedit">Edit</span></summary>
       <form method="post" action="{{ url_for('admin.store_half_days', store=r.store) }}" style="margin-top:6px">
         {{ csrf() }}
         <div class="row" style="align-items:flex-end">
@@ -95,7 +126,7 @@
         <p class="small muted" style="margin:0">Hours are from first to last punch. A day with fewer counts as half present, half absent, from the date above on - earlier months stay as they were. Staff can also ask for half-day leave (first or second half), which uses half a comp-off where they have one.</p>
       </form>
     </details>
-    <details class="more"><summary>Sync key</summary>
+    <details class="setting{{ ' bad' if not r.sync_key_hash }}" {{ 'open' if not r.sync_key_hash }}><summary><span class="sname">Sync key</span><span class="sval">{% if r.sync_key_hash %}Set{% else %}<b>Not set: the store can't sync</b>{% endif %}</span><span class="sedit">Edit</span></summary>
       <form method="post" action="{{ url_for('admin.store_key', store=r.store) }}" style="margin-top:8px">
         {{ csrf() }}<input type="hidden" name="action" value="enter">
         <label for="k-{{ r.store }}">Enter key — paste <code>sync_key</code> from this store's settings file</label>
@@ -109,10 +140,11 @@
         <span class="small muted">only for replacing a key; the store's settings file must then be updated</span>
       </form>
     </details>
-  </div>
+    </div>
+  </section>
 {% endfor %}
-</div>
 
+<section class="tabpanel" id="s-new">
 <h2>Add a store</h2>
 <div class="card">
   <form method="post" action="{{ url_for('admin.add_store') }}" class="row" style="align-items:flex-end">
@@ -126,7 +158,9 @@
   </form>
   <p class="small muted" style="margin:0">Use the same ID as <code>[store] name</code> in the store's settings file (mall, nirala).</p>
 </div>
+</section>
 
+<section class="tabpanel" id="s-all">
 <h2>Comp-off settings (every store)</h2>
 <div class="card">
   <form method="post" action="{{ url_for('admin.comp_settings') }}" class="row" style="align-items:flex-end">
@@ -141,4 +175,5 @@
 
 <p class="small" style="margin-top:22px"><a href="{{ url_for('admin.backup') }}">Download a backup of the database</a>
   <span class="muted">— accounts, leave history and punches. Do this weekly.</span></p>
+</section>
 {% endblock %}

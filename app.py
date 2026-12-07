@@ -154,6 +154,21 @@ def register_error_pages(app):
         return page(500)
 
 
+def indian(n):
+    """1234567 -> '12,34,567'"""
+    s, neg = str(abs(int(n))), n < 0
+    if len(s) > 3:
+        head, tail = s[:-3], s[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        s = ",".join(parts + [tail])
+    return ("-" if neg else "") + s
+
+
 def register_template_helpers(app):
     from attendance import CODE_LABELS, WEEKDAY_NAMES
 
@@ -204,12 +219,22 @@ def register_template_helpers(app):
             g._store_names = names
         return names.get(value, value) if value else value
 
+    def inr(value):
+        """1734500 -> '₹17.3 L', 25000000 -> '₹2.50 Cr', smaller amounts in full Indian style."""
+        v = float(value or 0)
+        if abs(v) >= 1e7:
+            return f"₹{v / 1e7:.2f} Cr"
+        if abs(v) >= 1e5:
+            return f"₹{v / 1e5:.1f} L"
+        return "₹" + indian(round(v))
+
     def storenames(value):
         """'mall, nirala' -> 'Mall, Nirala'"""
         return ", ".join(storename(s.strip()) for s in value.split(",")) if value else value
 
     app.jinja_env.filters["isodate"] = isodate
     app.jinja_env.filters["storename"] = storename
+    app.jinja_env.filters["inr"] = inr
     app.jinja_env.filters["storenames"] = storenames
     app.jinja_env.filters["strftime_hm"] = lambda dt: dt.strftime("%H:%M")
     app.jinja_env.filters["localtime"] = localtime

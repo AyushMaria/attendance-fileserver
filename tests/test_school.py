@@ -143,7 +143,7 @@ def test_tally_page_and_month_columns(school, make, conn, now, as_user):
     assert r.status_code == 302
     assert conn.execute("SELECT used FROM leave_tally WHERE user_id='1'").fetchone()[0] == 4
     month = c.get("/calendar/school/2026-09").data.decode()
-    assert "Used/7" in month and ">WO<" not in month
+    assert "Used of 7" in month and ">Week off<" not in month
     person = c.get("/person/school/1/2026-10").data.decode()
     assert "4</b> of 7 used" in person and "Comp-offs" not in person
     assert "doesn&#39;t use weekly offs" in c.get("/staff").data.decode() or \

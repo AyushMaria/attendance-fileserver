@@ -15,11 +15,14 @@
   <div class="field"><label for="dn">Display name</label>
     <input id="dn" type="text" name="display_name" value="{{ form.get('display_name', '') }}" required></div>
   <div class="field"><label>Role</label>
-    {% for value, label in [('cro', 'CRO — requests own leave, sees own attendance'), ('manager', 'Manager — calendars, approvals and weekly offs for their store(s)'), ('admin', 'Admin — view only: sees attendance at the ticked stores (or every store), changes nothing'), ('owner', 'Owner — everything')] %}
-      <label class="check" style="display:flex"><input type="radio" name="role" value="{{ value }}" {{ 'checked' if form.get('role', 'cro') == value }}> {{ label }}</label>
+    <div class="rolecards">
+    {% for value, name, label in [('cro', 'CRO', 'Asks for their own leave and sees their own attendance.'), ('manager', 'Manager', 'Calendars, approvals and weekly offs for their store(s).'), ('admin', 'Admin', 'View only: sees attendance at the ticked stores, changes nothing.'), ('owner', 'Owner', 'Everything, including accounts and store settings.')] %}
+      <label class="rolecard"><input type="radio" name="role" value="{{ value }}" {{ 'checked' if form.get('role', 'cro') == value }}><b>{{ name }}</b><span>{{ label }}</span></label>
     {% endfor %}
+    </div>
   </div>
   <div class="field" id="person-field"><label for="pe">Person on the device (CROs; Managers - leave empty for an external Manager who isn't on any device)</label>
+    <input type="search" class="filterbox" data-for="pe" placeholder="Search by name, number or store" aria-label="Search the people list">
     <select id="pe" name="person">
       <option value="">— choose —</option>
       {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}" {{ 'selected' if form.get('person') == e.store ~ ':' ~ e.user_id }}>{{ e.store|storename }} · #{{ e.user_id }} {{ e.name }}{{ '' if e.on_device else ' (no longer on device)' }}</option>{% endfor %}
@@ -62,11 +65,15 @@
   <form class="inline" method="post" action="{{ url_for('admin.user_action', uid=u.id, action='reactivate') }}">
     {{ csrf() }}<button type="submit" class="plain">Reactivate</button></form>
   {% endif %}
+  <span class="small muted">Deactivating keeps their history; they just can't sign in.</span>
+  <p class="small muted" style="margin-bottom:0">Last sign-in: {{ u.last_login_at|localtime or 'never' }}{% if u.last_login_ip %} from {{ u.last_login_ip }}{% endif %}.</p>
+</div>
+<h2 class="dangerhead">Delete the account</h2>
+<div class="card dangerzone">
+  <p style="margin-top:0">Only for an account made by mistake. It works only when the account has no leave or weekly-off history. This can't be undone; to stop someone signing in, deactivate them instead.</p>
   <form class="inline" method="post" action="{{ url_for('admin.user_action', uid=u.id, action='delete') }}"
-        onsubmit="return confirm('Delete {{ u.username }}? This is only for accounts made by mistake.');">
-    {{ csrf() }}<button type="submit" class="danger">Delete</button></form>
-  <p class="small muted" style="margin-bottom:0">Delete only works for an account with no leave or weekly-off history.
-    Last sign-in: {{ u.last_login_at|localtime or 'never' }}{% if u.last_login_ip %} from {{ u.last_login_ip }}{% endif %}.</p>
+        onsubmit="return confirm('Delete {{ u.username }} for good? This can\'t be undone.');">
+    {{ csrf() }}<button type="submit" class="dangerfill">Delete {{ u.username }}</button></form>
 </div>
 {% endif %}
 </div>
@@ -83,6 +90,18 @@
   }
   document.querySelectorAll('input[name=role]').forEach(function (e) { e.addEventListener('change', sync); });
   sync();
+  // Search box above a long person list: hides the options that don't match.
+  document.querySelectorAll('.filterbox').forEach(function (box) {
+    var sel = document.getElementById(box.dataset.for);
+    box.addEventListener('input', function () {
+      var q = box.value.trim().toLowerCase(), first = null;
+      Array.prototype.forEach.call(sel.options, function (o) {
+        var hit = !o.value || o.text.toLowerCase().indexOf(q) >= 0;
+        o.hidden = !hit; if (hit && o.value && !first) first = o;
+      });
+      if (q && first && (sel.selectedOptions[0] || {}).hidden !== false) sel.value = first.value;
+    });
+  });
 })();
 </script>
 {% endblock %}

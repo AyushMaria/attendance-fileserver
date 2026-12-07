@@ -37,9 +37,30 @@
       <span>{{ badge('A') }} <b>{{ t.unapproved }}</b> unapproved</span>
       <span>{{ badge('NOT_IN_YET') }} <b>{{ t.NOT_IN_YET }}</b> not in yet</span>
     </div>
+    {% for label, people, code in [('Late', c.late, 'LT'), ('Not in yet', c.not_in, 'NOT_IN_YET'), ('Absent', c.absent, 'A')] if people %}
+      <p class="namelist">{{ badge(code) }} <b>{{ label }}:</b> {{ people|join(', ') }}</p>
+    {% endfor %}
     <a class="btn small" href="{{ url_for('main.day', store=s.store, day=today.isoformat()) }}">Today</a>
     <a class="btn small plain" href="{{ url_for('main.month', store=s.store, month=today.strftime('%Y-%m')) }}">This month</a>
   </div>
 {% endfor %}
+{% if stock %}
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">
+      <h2 style="margin:0">Stock</h2>
+      <a class="small" href="{{ url_for('stock.dashboard') }}">Open the dashboard →</a>
+    </div>
+    {% if stock.stores %}
+    <table class="mini">
+      <thead><tr><th></th><th class="r">Stock</th><th class="r">Over 6 months</th></tr></thead>
+      <tbody>{% for t in stock.stores %}<tr><td>{{ t.store }}</td><td class="r num">{{ t.value|inr }}</td><td class="r num">{{ t.old|inr }}{% if t.value %} <span class="muted small">{{ (100 * t.old / t.value)|round|int }}%</span>{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% set mv = stock.stores|sum(attribute='move') %}
+    {% if mv %}<p class="small" style="margin:8px 0 0"><span class="pill good">Move now</span> {{ mv }} piece{{ 's' if mv != 1 }} to send to the other store.</p>{% endif %}
+    {% else %}
+    <p class="muted" style="margin:10px 0 0">No closing stock reports yet.</p>
+    {% endif %}
+  </div>
+{% endif %}
 </div>
 {% endblock %}

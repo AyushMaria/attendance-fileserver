@@ -26,5 +26,19 @@ async function api(url,opts={}){
   return res;
 }
 </script>
+<script>
+// Every file picker becomes a drop area: drag a file onto it, or tap to choose.
+document.querySelectorAll('.stk input[type=file]').forEach(inp=>{
+  const box=document.createElement('label');box.className='drop';
+  const many=inp.multiple;
+  box.innerHTML=`<span class="dt">Drop ${many?'the files':'the file'} here</span><span class="ds">or click to choose${inp.accept?' ('+inp.accept.replaceAll(',',', ')+')':''}</span><span class="dn"></span>`;
+  inp.parentNode.insertBefore(box,inp);box.appendChild(inp);
+  const show=()=>{box.querySelector('.dn').textContent=inp.files&&inp.files.length?[...inp.files].map(f=>f.name).join(', '):'';};
+  inp.addEventListener('change',show);
+  ['dragenter','dragover'].forEach(ev=>box.addEventListener(ev,e=>{e.preventDefault();box.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>box.addEventListener(ev,e=>{e.preventDefault();box.classList.remove('over');}));
+  box.addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;const dt=new DataTransfer();[...e.dataTransfer.files].slice(0,many?99:1).forEach(f=>dt.items.add(f));inp.files=dt.files;inp.dispatchEvent(new Event('change',{bubbles:true}));});
+});
+</script>
 {% block stock_scripts %}{% endblock %}
 {% endblock %}

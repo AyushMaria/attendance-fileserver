@@ -362,6 +362,8 @@ ADDED_COLUMNS = [
     ("stores", "half_day_from", "TEXT"),
     # half-day leave: 'first' or 'second' half of a single day; NULL = whole days
     ("leaves", "half", "TEXT"),
+    # the name the device itself last sent, shown beside a name typed on the website
+    ("employees", "device_name", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 

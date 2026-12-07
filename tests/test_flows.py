@@ -100,7 +100,7 @@ def test_stores_page_and_settings(app, conn, make, as_user):
                                       "grace_minutes": "5", "close_time": "22:30"})
     row = conn.execute("SELECT * FROM stores").fetchone()
     assert (row["start_time"], row["grace_minutes"], row["close_time"]) == ("10:00", 5, "22:30")
-    assert "no sync key yet" in c.get("/stores").data.decode()
+    assert "No sync key yet." in c.get("/stores").data.decode()
 
 
 def test_backup_is_a_database(app, make, as_user, tmp_path):

@@ -61,7 +61,7 @@ function drawCompare(){
   const flagged=C.filter(c=>c.flags.length).length;
   const tile=(t,x,extra='')=>`<div class="card"><div class="muted small">${t}</div><div class="big">${inr(x.cost)}</div><div class="small">${x.lines} designs · ${n(x.pcs)} pcs · ${inr(x.mrp)} MRP${extra}</div></div>`;
   let h=`<div class="cmp">${tile("Manager's order",T.manager,flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')}${tile("App's pick",T.app)}</div>
-    <p class="note">Budget ${inr(O.budget)} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}.${(O.basis||{}).sales_through?` Sales up to ${day(O.basis.sales_through)}.`:''}${(O.basis||{}).alignment_date?` Display norms from ${day(O.basis.alignment_date)}.`:''}</p>`;
+    <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}.${(O.basis||{}).sales_through?` Sales up to ${day(O.basis.sales_through)}.`:''}${(O.basis||{}).alignment_date?` Display norms from ${day(O.basis.alignment_date)}.`:''}</p>`;
   h+=`<div class="card"><div class="pills" id="views">${[['diff','Differences'],['manager','Manager only'],['app','App only'],['both','Both picked']].map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===view}">${l} <span class="tag">${cnt[k]}</span></button>`).join('')}</div>
     ${O.can_decide?'<p class="note">Tick the lines to order and set quantities, then approve your selection. It starts as the manager\'s order.</p>':''}
     <div id="lines"></div></div>`;

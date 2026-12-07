@@ -119,12 +119,12 @@ def sync():
         for uid, name in people:
             listed.add(uid)
             conn.execute(
-                "INSERT INTO employees (store, user_id, name, on_device, first_seen, last_seen) "
-                "VALUES (?,?,?,1,?,?) ON CONFLICT(store, user_id) DO UPDATE SET "
+                "INSERT INTO employees (store, user_id, name, device_name, on_device, first_seen, last_seen) "
+                "VALUES (?,?,?,?,1,?,?) ON CONFLICT(store, user_id) DO UPDATE SET "
                 "name=CASE WHEN employees.name_locked=1 THEN employees.name "
                 "WHEN excluded.name != '' THEN excluded.name ELSE employees.name END, "
-                "on_device=1, last_seen=excluded.last_seen",
-                (store, uid, name, received, received))
+                "device_name=excluded.device_name, on_device=1, last_seen=excluded.last_seen",
+                (store, uid, name, name, received, received))
         # never delete anyone: people removed from the device keep their history
         for r in conn.execute("SELECT user_id FROM employees WHERE store=? AND on_device=1",
                               (store,)).fetchall():

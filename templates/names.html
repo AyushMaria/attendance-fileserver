@@ -15,15 +15,16 @@
       Pasted names win over the boxes below.</p>
   </div>
   <div class="scroll"><table class="list">
-    <thead><tr><th>#</th><th>Name</th><th></th></tr></thead>
+    <thead><tr><th>#</th><th>Name on this website</th><th>Name on the device</th></tr></thead>
     <tbody>
     {% for p in people %}
       <tr style="{{ 'opacity:.6' if not p.on_device }}">
         <td class="num">{{ p.user_id }}</td>
-        <td><input type="text" name="name_{{ p.user_id }}" value="{{ p.name }}" maxlength="100"
-                   placeholder="no name" aria-label="Name for #{{ p.user_id }}" style="max-width:320px"></td>
-        <td class="small muted">{% if p.name_locked %}typed here{% elif p.name %}from the device{% endif %}
-          {% if not p.on_device %} · no longer on the device{% endif %}</td>
+        <td style="width:50%"><input type="text" name="name_{{ p.user_id }}" value="{{ p.name }}" maxlength="100"
+                   placeholder="no name" aria-label="Name for #{{ p.user_id }}">
+          {% if p.name_locked %}<div class="small muted">typed here</div>{% endif %}</td>
+        <td>{% set dn = p.device_name or ('' if p.name_locked else p.name) %}{{ dn or '' }}{% if not dn %}<span class="muted">none</span>{% endif %}
+          {% if not p.on_device %}<div class="small muted">no longer on the device</div>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

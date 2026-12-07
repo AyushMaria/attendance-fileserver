@@ -167,7 +167,7 @@ def test_manager_records_half_day_leave(world, as_user, conn):
 def test_owner_sets_half_day_hours(world, as_user, conn):
     assert as_user(world["mgr"]).post("/stores/school/half-days", data={"half_day_hours": "4"}).status_code == 404
     o = as_user(world["owner"])
-    assert "Half days: under 4.5 hours" in o.get("/stores").data.decode()
+    assert "Under 4.5 hours, from" in o.get("/stores").data.decode()
     o.post("/stores/school/half-days", data={"half_day_hours": "5", "half_day_from": "2026-11-01"})
     assert tuple(conn.execute("SELECT half_day_hours, half_day_from FROM stores WHERE store='school'").fetchone()) \
         == (5.0, "2026-11-01")

@@ -55,6 +55,23 @@
   {% endwith %}
   {% block body %}{% endblock %}
 </div></main>
+<script>
+// Date boxes on the leave forms say the date in words beside them, e.g. "Wed 16 Dec".
+(function () {
+  var D = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  document.querySelectorAll('input[type=date][data-say]').forEach(function (inp) {
+    var out = document.createElement('div'); out.className = 'say'; out.setAttribute('aria-live', 'polite');
+    inp.insertAdjacentElement('afterend', out);
+    function say() {
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(inp.value || '');
+      if (!m) { out.textContent = ''; return; }
+      var d = new Date(+m[1], +m[2] - 1, +m[3]), y = new Date().getFullYear();
+      out.textContent = D[d.getDay()] + ' ' + d.getDate() + ' ' + M[d.getMonth()] + (d.getFullYear() !== y ? ' ' + d.getFullYear() : '');
+    }
+    inp.addEventListener('input', say); inp.addEventListener('change', say); say();
+  });
+})();
+</script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

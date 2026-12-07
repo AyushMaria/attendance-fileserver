@@ -49,6 +49,7 @@
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const full=v=>'₹'+Math.round(v||0).toLocaleString('en-IN');
 const inr=v=>{const a=Math.abs(v||0);if(a>=1e7)return '₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return '₹'+(a/1e5).toFixed(2)+' L';return '₹'+Math.round(a).toLocaleString('en-IN');};
 const day=s=>s?new Date(String(s).slice(0,10)+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'}):'';
 const when=s=>s?new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
@@ -69,7 +70,7 @@ function tag(o){
 }
 function row(o){
   const t=o.final_totals||(o.totals||{}).manager||{};
-  const sub=o.status==='pending'?`Manager ${inr(((o.totals||{}).manager||{}).cost)} · App ${inr(((o.totals||{}).app||{}).cost)} · Budget ${inr(o.budget)}`
+  const sub=o.status==='pending'?`Manager ${inr(((o.totals||{}).manager||{}).cost)} · App ${inr(((o.totals||{}).app||{}).cost)} · Budget ${full(o.budget)}`
     :o.status==='in_transit'?`${o.received_pcs} of ${o.pcs} pcs in · sent ${day((o.sent||{}).at)}`
     :`${t.pcs||0} pcs · ${inr(t.cost)}`;
   return `<a class="orow" href="{{ url_for('stock.orders_page') }}/${o.id}"><div><b>${esc(o.store_name)}</b> · proposal ${day(o.quote_date)}<div class="muted small">by ${esc(o.by)} · ${when(o.created_at)}</div><div class="small">${sub}</div></div><div class="r">${tag(o)}</div></a>`;
@@ -94,7 +95,8 @@ function draw(){
   $('#alInfo').textContent=al&&al.date?`Loaded: report of ${day(al.date)}, uploaded ${when(al.uploaded_at)} by ${al.by}.`:'Not uploaded yet. Without it the app can\'t see display gaps.';
   if($('#setCard')){
     const s=D.settings;
-    $('#budgets').innerHTML=D.stores.map(st=>`<div class="field"><label for="b_${st.id}">Budget per order, ${esc(st.name)} (₹, Titan's billed price)</label><input id="b_${st.id}" type="number" min="0" step="10000" value="${s.budget[st.id]||0}"></div>`).join('');
+    $('#budgets').innerHTML=D.stores.map(st=>`<div class="field"><label for="b_${st.id}">Budget per order, ${esc(st.name)} (₹, Titan's billed price)</label><input id="b_${st.id}" type="number" min="0" step="10000" value="${s.budget[st.id]||0}"><div class="note" id="bf_${st.id}">${full(s.budget[st.id]||0)}</div></div>`).join('');
+    D.stores.forEach(st=>{const i=$('#b_'+st.id);i.oninput=()=>{$('#bf_'+st.id).textContent=full(Number(i.value||0));};});
     $('#newShare').value=Math.round(s.new_share*100); $('#lateDays').value=s.late_days;
   }
 }

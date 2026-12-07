@@ -26,10 +26,10 @@
 <table class="grid">
   <thead><tr>
     <th class="name">Person</th>
-    {% for d in days %}<th class="{{ 'today' if d == today }} {{ 'wk' if d.weekday() >= 5 }}" title="{{ d|dayfmt }}"><a href="{{ url_for('main.day', store=store.store, day=d.isoformat()) }}" style="color:inherit;text-decoration:none">{{ d.day }}<br><span style="font-weight:400">{{ 'MTWTFSS'[d.weekday()] }}</span></a></th>{% endfor %}
-    <th class="first" title="Present (incl. late)">Pres</th><th title="Late">Late</th>{% if uses_wo %}<th title="Weekly off">WO</th>{% endif %}
-    <th title="Leave this month">Leave</th>{% if uses_co %}<th title="Comp-off">CO</th>{% endif %}<th title="Unapproved absences (A and A*)">Unappr</th>
-    {% if allowance is not none %}<th title="Leaves used this leave year, up to the end of this month (or today)">Used/{{ allowance }}</th><th title="Leaves left">Left</th>{% endif %}
+    {% for d in days %}<th class="{{ 'today' if d == today }} {{ 'wk' if d.weekday() >= 5 }} {{ 'wkd' if d.weekday() >= 5 }}" title="{{ d|dayfmt }}"><a href="{{ url_for('main.day', store=store.store, day=d.isoformat()) }}" style="color:inherit;text-decoration:none">{{ d.day }}<br><span style="font-weight:400">{{ 'MTWTFSS'[d.weekday()] }}</span></a></th>{% endfor %}
+    <th class="tot first" title="Present (incl. late)">Present</th><th class="tot" title="Late">Late</th>{% if uses_wo %}<th class="tot" title="Weekly off">Week off</th>{% endif %}
+    <th class="tot" title="Leave this month">Leave</th>{% if uses_co %}<th class="tot" title="Comp-off">Comp-off</th>{% endif %}<th class="tot" title="Unapproved absences (A and A*)">Unapproved</th>
+    {% if allowance is not none %}<th class="tot" title="Leaves used this leave year, up to the end of this month (or today)">Used of {{ allowance }}</th><th class="tot" title="Leaves left">Left</th>{% endif %}
   </tr></thead>
   <tbody>
   {% for r in rows %}
@@ -37,6 +37,7 @@
     <tr class="{{ 'off' if not p.on_device }}">
       <td class="name"><a href="{{ url_for('main.person', store=store.store, user_id=p.user_id, month=first.strftime('%Y-%m')) }}">{{ p.user_id }} {{ p.name }}</a></td>
       {% for c in r.cells %}
+        {% set dc = ('tdy ' if c.day == today else '') ~ ('wkd' if c.day.weekday() >= 5 else '') %}
         {% if c.code %}
           {% set info = {
               'title': (p.name or p.user_id) ~ ' · ' ~ (c.day|dayfmt),
@@ -49,9 +50,9 @@
               'shift': (c.shift.label if c.shift and c.shift.name else ''),
               'person': store.store ~ ':' ~ p.user_id, 'day': c.day.isoformat(),
               'edit': me.role == 'owner', 'manual': c.manual is not none } %}
-          <td><button type="button" class="cellbtn code {{ kcls(c.code) }}" data-info="{{ info|tojson|forceescape }}"
+          <td class="{{ dc }}"><button type="button" class="cellbtn code {{ kcls(c.code) }}" data-info="{{ info|tojson|forceescape }}"
               aria-label="{{ info.title }}: {{ info.code }}">{{ short(c.code) }}{% if c.comp_earned %}<sup>+</sup>{% endif %}{% if c.manual %}<sup title="corrected by hand" style="color:#1f3a5f">✎</sup>{% endif %}{% set f = c.punch_flag %}{% if f %}<sub class="pf pf-{{ f[0] }}" title="{{ c.punch_flag_text }}">{{ '!' if f[0] == 'single' else f[1] }}</sub>{% endif %}</button></td>
-        {% else %}<td></td>{% endif %}
+        {% else %}<td class="{{ dc }}"></td>{% endif %}
       {% endfor %}
       {% set t = r.totals %}
       <td class="tot first">{{ t.present }}</td><td class="tot">{{ t.LT }}</td>{% if uses_wo %}<td class="tot">{{ t.WO }}</td>{% endif %}
@@ -63,12 +64,12 @@
   </tbody>
   <tfoot><tr>
     <td class="name">In that day</td>
-    {% for n in headcount %}<td class="num">{{ '' if n is none else n }}</td>{% endfor %}
+    {% for n in headcount %}<td class="num {{ 'tdy' if days[loop.index0] == today }}">{{ '' if n is none else n }}</td>{% endfor %}
     <td colspan="{{ 4 + (1 if uses_wo else 0) + (1 if uses_co else 0) + (2 if allowance is not none else 0) }}"></td>
   </tr></tfoot>
 </table>
 </div>
-{{ legend(uses_co, uses_wo, uses_co, uses_half) }}
+<details class="key"><summary class="btn small plain">Key to the colours and marks</summary>{{ legend(uses_co, uses_wo, uses_co, uses_half) }}</details>
 <p class="small muted">Click a day for details. Totals count up to today and leave out days with no punches at the store.</p>
 {% endif %}
 

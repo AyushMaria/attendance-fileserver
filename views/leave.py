@@ -241,6 +241,18 @@ def comp_checks(conn):
     return out
 
 
+def recent_lateness(conn, store, user_id, days=30):
+    """(late days, absent days) in the last 30 days, shown beside a leave request."""
+    now = clock.now_local()
+    first = now.date() - timedelta(days=days)
+    try:
+        data = StoreData(conn, store, first, now.date(), now, user_ids=[user_id])
+        cells = [data.cell(str(user_id), d) for d in daterange(first, now.date() - timedelta(days=1))]
+    except Exception:  # noqa: BLE001  (a hint only; the request must still show)
+        return None
+    return (sum(1 for c in cells if c.code == "LT"), sum(1 for c in cells if c.code in ("A", "A*")))
+
+
 @bp.get("/approvals")
 @auth.require_role("owner", "manager")
 def approvals():
@@ -250,7 +262,7 @@ def approvals():
         text, _n, _c = preview_text(conn, r["store"], r["user_id"],
                                     date.fromisoformat(r["start_date"]),
                                     date.fromisoformat(r["end_date"]), r["half"])
-        pending.append((r, text))
+        pending.append((r, text, recent_lateness(conn, r["store"], r["user_id"])))
     since = (clock.now_local() - timedelta(days=30)).strftime("%Y-%m-%d")
     decided = [r for r in conn.execute(
         "SELECT l.*, e.name AS emp_name, u.display_name AS decided_by_name FROM leaves l "

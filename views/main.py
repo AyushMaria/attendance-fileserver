@@ -31,16 +31,40 @@ def home():
         if row["store"] not in mine:
             continue
         data = StoreData(conn, row["store"], now.date(), now.date(), now)
-        cells = [data.cell(p["user_id"], now.date()) for p in data.people if p["on_device"]
+        pairs = [(p, data.cell(p["user_id"], now.date())) for p in data.people if p["on_device"]
                  or data.punches.get((p["user_id"], now.date()))]
+        cells = [c for _, c in pairs]
         stale, _ = sync_state(row, now)
-        cards.append({"row": row, "totals": summarize(cells), "people": len(cells),
-                      "stale": stale})
+        def who(*codes):
+            return sorted((p["name"] or f"#{p['user_id']}" for p, c in pairs if c.code in codes), key=str.lower)
+        cards.append({"row": row, "totals": summarize(cells), "people": len(cells), "stale": stale,
+                      "late": who("LT"), "not_in": who("NOT_IN_YET"), "absent": who("A", "A*")})
     own_month = None
     if g.user["role"] == "manager" and g.user["emp_user_id"] is not None:
         own_month = now.strftime("%Y-%m")
     return render_template("home.html", cards=cards, today=now.date(),
-                           pending=len(pending_for(g.user, conn)), own_month=own_month)
+                           pending=len(pending_for(g.user, conn)), own_month=own_month,
+                           stock=stock_summary(conn))
+
+
+def stock_summary(conn):
+    """The Stock card on the home page: stock value and how much is over six months old, per store."""
+    from stock import service as svc
+    if not svc.can_see(g.user, conn):
+        return None
+    try:
+        d = svc.dashboard(g.user, conn)
+    except Exception:  # noqa: BLE001  (the home page must not fail because of a stock report)
+        return None
+    by = {}
+    for r in d["stock"]:
+        t = by.setdefault(r["store"], {"store": r["store"], "value": 0, "old": 0, "move": 0})
+        t["value"] += r["value"]
+        if r["shelf_age"] is not None and r["shelf_age"] > 180:
+            t["old"] += r["value"]
+        if r.get("move") == "now":
+            t["move"] += r.get("move_qty") or 0
+    return {"stores": list(by.values())}
 
 
 # ----------------------------------------------------------------- month

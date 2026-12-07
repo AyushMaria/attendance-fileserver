@@ -6,23 +6,26 @@
 
 <h2>Waiting for you ({{ pending|length }})</h2>
 {% if not pending %}<p class="muted">Nothing waiting.</p>{% endif %}
-<div class="stack">
-{% for r, text in pending %}
-  <div class="card">
-    <div><b>{{ r.store|storename }} · {{ r.user_id }} {{ r.emp_name or '' }}</b>
-      <span class="muted small">{{ {'cro': 'CRO', 'manager': 'Manager'}.get(r.emp_role, '') }}</span></div>
-    <div>{{ span(r.start_date, r.end_date, r.half) }} · {{ text }}</div>
-    <div class="muted">“{{ r.staff_comment }}”</div>
-    <form method="post" action="{{ url_for('leave.decide', leave_id=r.id) }}" class="row" style="margin-top:8px;align-items:flex-end">
-      {{ csrf() }}
-      <div class="field" style="flex:1 1 220px;margin:0"><label for="c{{ r.id }}">Comment (optional)</label>
-        <input id="c{{ r.id }}" type="text" name="comment" maxlength="{{ max_comment }}"></div>
-      <div><button name="decision" value="approve" type="submit">Approve</button>
-        <button name="decision" value="reject" type="submit" class="danger">Reject</button></div>
-    </form>
-  </div>
+{% if pending %}
+<div class="queue">
+{% for r, text, late in pending %}
+  <form class="qrow" method="post" action="{{ url_for('leave.decide', leave_id=r.id) }}">
+    {{ csrf() }}
+    <div class="qwho"><b>{{ r.emp_name or ('#' ~ r.user_id) }}</b>
+      <div class="small muted">{{ r.store|storename }} · #{{ r.user_id }}{% if r.emp_role == 'manager' %} · Manager{% endif %}</div></div>
+    <div class="qwhen"><b class="nowrap">{{ span(r.start_date, r.end_date, r.half) }}</b>
+      <div class="small muted">{{ text }}</div></div>
+    <div class="qwhy">“{{ r.staff_comment }}”
+      {% if late %}<div class="small {{ 'pfnote' if late[0] >= 5 or late[1] else 'muted' }}">Last 30 days: {{ late[0] }} late{% if late[1] %}, {{ late[1] }} absent without leave{% endif %}</div>{% endif %}</div>
+    <div class="qact">
+      <input type="text" name="comment" maxlength="{{ max_comment }}" placeholder="Comment (optional)" aria-label="Comment for {{ r.emp_name or r.user_id }}">
+      <span class="nowrap"><button name="decision" value="approve" type="submit" class="small">Approve</button>
+      <button name="decision" value="reject" type="submit" class="small danger">Reject</button></span>
+    </div>
+  </form>
 {% endfor %}
 </div>
+{% endif %}
 
 <h2>Record leave for someone</h2>
 <div class="card">
@@ -34,8 +37,8 @@
         <select id="rp" name="person" required>
           {% for e in people %}<option value="{{ e.store }}:{{ e.user_id }}">{{ e.store|storename }} · {{ e.user_id }} {{ e.name }}</option>{% endfor %}
         </select></div>
-      <div class="field"><label for="rf">From</label><input id="rf" type="date" name="from" required></div>
-      <div class="field" id="rt-field"><label for="rt">To</label><input id="rt" type="date" name="to" required></div>
+      <div class="field"><label for="rf">From</label><input id="rf" type="date" name="from" required data-say></div>
+      <div class="field" id="rt-field"><label for="rt">To</label><input id="rt" type="date" name="to" required data-say></div>
     </div>
     {% if half_stores %}
     <div class="field">

@@ -127,7 +127,7 @@ async function load(keep){
 }
 
 function drawList(){
-  $('#schemes').innerHTML=D.schemes.map(s=>`<button data-id="${esc(s.id)}" aria-pressed="${s.id===cur}">${esc(s.name)} <span class="tag ${s.status}">${STAT[s.status]}</span></button>`).join('');
+  $('#schemes').innerHTML=D.schemes.map(s=>`<button data-id="${esc(s.id)}" aria-pressed="${s.id===cur}" class="${s.status==='ended'?'ended':''}">${esc(s.name)} <span class="tag ${s.status}">${STAT[s.status]}</span></button>`).join('');
   document.querySelectorAll('#schemes button').forEach(b=>b.onclick=()=>{cur=b.dataset.id;storeView='all';limit=30;$('#q').value='';drawList();});
   $('#empty').hidden=D.schemes.length>0;
   $('#view').hidden=!cur||!$('#editor').hidden;

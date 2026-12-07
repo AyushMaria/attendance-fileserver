@@ -28,7 +28,7 @@
             {{ csrf() }}<input type="hidden" name="person" value="{{ store.store }}:{{ p.user_id }}">
             <div>{% for i in range(7) %}<label class="check"><input type="checkbox" name="days" value="{{ i }}" {{ 'checked' if x.days and i in x.days }}> {{ weekday_names[i][:3] }}</label>{% endfor %}</div>
             <label class="check"><input type="checkbox" name="none"> No weekly off</label>
-            <div class="field" style="margin-top:6px"><label>From</label><input type="date" name="from" value="{{ today.isoformat() }}" required></div>
+            <div class="field" style="margin-top:6px"><label>From</label><input type="date" name="from" value="{{ today.isoformat() }}" required data-say></div>
             <button type="submit" class="small">Save</button>
           </form></details>
         {% elif me.role == 'manager' %}<span class="small muted">Owner sets this</span>{% endif %}</td>{% endif %}

@@ -120,3 +120,13 @@
 .stk .stabs a{padding:9px 14px;text-decoration:none;color:var(--muted);font-weight:600;font-size:14px;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .stk .stabs a:hover{color:var(--fg)}
 .stk .stabs a.on{color:var(--accent);border-bottom-color:var(--accent)}
+/* drop areas, empty state, ended schemes */
+.stk label.drop{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:18px 14px;border:1.5px dashed #b8c2d0;border-radius:12px;background:#fafbfd;cursor:pointer;text-align:center;margin:0}
+.stk label.drop.over{border-color:var(--accent);background:#eef3fa}
+.stk label.drop input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.stk label.drop .dt{font-weight:600;color:var(--fg);font-size:15px}
+.stk label.drop .ds{font-size:13px;color:var(--muted)}
+.stk label.drop .dn{font-size:13px;color:var(--ok);font-weight:600;overflow-wrap:anywhere}
+.stk label.drop:focus-within{outline:2px solid #2563eb;outline-offset:2px}
+.stk .emptystate h2{margin-top:0}
+.stk .pills button.ended{opacity:.55}

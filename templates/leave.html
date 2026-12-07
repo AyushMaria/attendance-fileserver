@@ -12,8 +12,8 @@
   <form method="post" id="leave-form">
     {{ csrf() }}
     <div class="row">
-      <div class="field"><label for="f">From</label><input id="f" type="date" name="from" value="{{ form['from'] }}" required></div>
-      <div class="field" id="t-field"><label for="t">To</label><input id="t" type="date" name="to" value="{{ form['to'] }}" required></div>
+      <div class="field"><label for="f">From</label><input id="f" type="date" name="from" value="{{ form['from'] }}" required data-say></div>
+      <div class="field" id="t-field"><label for="t">To</label><input id="t" type="date" name="to" value="{{ form['to'] }}" required data-say></div>
     </div>
     {% if half_days %}
     <div class="field">
