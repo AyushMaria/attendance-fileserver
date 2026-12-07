@@ -3,8 +3,9 @@
 Three sheets:
   Alignment    per store and display group: Titan's display norm (how many designs should be on
                show) and how many designs are in the store or on the way.
-  Buffers      every store's buffers, with each design's display group, Titan rank (Item Category)
-               and product status. We keep a design -> (display group, rank, status) map from it.
+  Buffers      every store's buffers, with each design's display group, Titan rank (Item Category),
+               product status and shelf age. We keep a design -> (display group, rank, status) map
+               for the region, and our stores' own rows, which give the dashboard its shelf ages.
   Active Line  every design Titan currently sells, with its rank.
 Only our three stores' display groups are kept; the design map covers the whole region, because
 a proposal can offer designs our stores have never carried."""
@@ -122,6 +123,16 @@ def build(sheet_rows):
             sku = _s(_get(idx, r, "SKU"))
             if not sku:
                 continue
+            sid = STORE_BY_CODE.get(_s(_get(idx, r, "STOCKLOCATION")).upper())
+            if sid:
+                age = _get(idx, r, "SHELFAGE")
+                stores.setdefault(sid, {"groups": []}).setdefault("rows", []).append({
+                    "sku": sku, "site": _n(_get(idx, r, "INVENTORYATSITE")),
+                    "transit": _n(_get(idx, r, "INVENTORYATTRANSIT")),
+                    "shelf_age": _n(age) if age not in (None, "") else None,
+                    "status": _s(_get(idx, r, "PRODUCTSTATUS")), "best_buy": _s(_get(idx, r, "EOSSBESTBUY")),
+                    "buffer": _n(_get(idx, r, "BUFFERSIZE")), "dg": _s(_get(idx, r, "DG")),
+                })
             k = keys(sku)[0]
             if k not in skus:
                 skus[k] = [_s(_get(idx, r, "DG")), _s(_get(idx, r, "ITEMCATEGORY")), _s(_get(idx, r, "PRODUCTSTATUS"))]

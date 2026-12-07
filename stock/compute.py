@@ -125,7 +125,7 @@ def compute(reports):
                 stock.append({
                     "store": s["name"], "sku": r.get("sku"), "desc": r.get("desc"), "brand": r.get("brand"),
                     "qty": qty, "value": value, "shelf_age": age, "bucket": bucket(age),
-                    "status": (b.get("status") or "Not rated") if b else "Not in buffer report",
+                    "status": (b.get("status") or "Not rated") if b else "Not in Titan's report",
                     "best_buy": (b.get("best_buy") or "NORMAL") if b else "NORMAL",
                     "transfer": transfer, "to_store": to_store, "other_store_status": other_store_status,
                 })
@@ -143,7 +143,8 @@ def compute(reports):
     for s in STORES:
         for k in KINDS:
             f = (reports.get(s["id"]) or {}).get(k) or {}
-            files.append({"store": s["name"], "kind": k, "uploaded_at": f.get("uploaded_at") or None,
+            files.append({"store": s["name"], "kind": "alignment" if f.get("source") == "alignment" else k,
+                          "uploaded_at": f.get("uploaded_at") or None,
                           "report_date": f.get("reportDate") or "", "rows": len(f.get("rows") or []),
                           "filename": f.get("filename") or "", "store_code": f.get("storeCode") or "",
                           "by": f.get("by") or ""})

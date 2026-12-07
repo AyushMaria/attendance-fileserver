@@ -1,6 +1,6 @@
 """The Stock section: Titan stock health inside the attendance portal.
 
-Pages: /stock (dashboard), /stock/upload, /stock/incentives, /stock/reorder, /stock/orders.
+Pages: /stock (dashboard), /stock/upload, /stock/incentives, /stock/orders.
 The pages fetch their data from /stock/api/... as JSON, with the signed-in
 session (and the CSRF token for changes). Who may see what is in stock/service.py."""
 
@@ -61,18 +61,6 @@ def upload_page():
         abort(404)
     stores = [s for s in STORES if s["id"] in m["stores"]]
     return render_template("stock/upload.html", stk=m, stores=stores)
-
-
-@bp.get("/reorder")
-@stock_access
-def reorder_page():
-    return render_template("stock/reorder.html", stk=svc.me(g.user, db.get_db()))
-
-
-@bp.get("/api/reorder")
-@stock_access
-def api_reorder():
-    return jsonify(svc.reorder(g.user, db.get_db()))
 
 
 @bp.get("/incentives")

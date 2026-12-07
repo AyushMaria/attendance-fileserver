@@ -1,0 +1,82 @@
+"""Shared helpers for sales and stock reports: units sold per design over the last 30 and 90 days
+(leaving out one-day bulk orders), stock per design, and Titan's brand codes."""
+
+from datetime import date, timedelta
+
+from .compute import keys
+
+BULK_PIECES = 5       # this many of one SKU on one day, making up half its sales, looks like a bulk order
+
+# Titan's brand codes. The sales report's own names win where present.
+BRANDS = {"TI": "TITAN", "RG": "Raga", "ED": "EDGE", "SO": "SONATA", "BR": "TOMMY HILFIGER", "XY": "XYLYS",
+          "PL": "POLICE", "ZP": "ZOOP", "SP": "POZE", "FT": "FASTRACK WATCH", "FV": "VYB", "WN": "TITAN WEARABLES",
+          "WK": "FASTRACK WEARABLES", "AK": "ANNE KLEIN", "NE": "NEBULA", "TF": "TITAN FRAGRANCES", "CL": "CLOCKY"}
+
+
+def _n(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+
+
+def _ymd(s):
+    try:
+        return date.fromisoformat(str(s)[:10])
+    except ValueError:
+        return None
+
+
+def _sales_index(rows):
+    """Units sold per SKU key in the last 30 and 90 days of the report, net of returns."""
+    dated = [(_ymd(r.get("date")), r) for r in rows or []]
+    dated = [(d, r) for d, r in dated if d]
+    if not dated:
+        return {}, None, {}, {}
+    last = max(d for d, _ in dated)
+    brand_of = {}
+    d30, d90 = last - timedelta(days=29), last - timedelta(days=89)
+    s30, s90, mrp, names, days = {}, {}, {}, {}, {}
+    for d, r in dated:
+        q = _n(r.get("qty"))
+        k = keys(r.get("sku"))[0]
+        if r.get("brand_code") and r.get("brand"):
+            names[r["brand_code"]] = r["brand"]
+        if _n(r.get("mrp")) > 0:
+            mrp[k] = _n(r.get("mrp"))
+        if r.get("brand"):
+            brand_of[k] = r["brand"]
+        if d >= d90:
+            s90[k] = s90.get(k, 0) + q
+            dk = days.setdefault(k, {})
+            dk[d] = dk.get(d, 0) + q
+            if d >= d30:
+                s30[k] = s30.get(k, 0) + q
+    # A single day with many pieces of one SKU is usually a bulk or corporate order, not shelf demand.
+    bulk = {}
+    for k, dk in days.items():
+        top = max(dk.values())
+        if top >= BULK_PIECES and top * 2 >= s90.get(k, 0):
+            bulk[k] = top
+    return {"s30": s30, "s90": s90, "brand": brand_of, "bulk": bulk}, last, mrp, names
+
+
+def _sold(idx, sku, which):
+    if not idx:
+        return 0.0
+    return max((idx[which].get(k, 0) for k in keys(sku)), default=0)
+
+
+def _stock_index(rows):
+    m = {}
+    for r in rows or []:
+        q = _n(r.get("qty"))
+        for k in keys(r.get("sku")):
+            e = m.setdefault(k, {"qty": 0.0, "value": 0.0, "brand": r.get("brand"), "desc": r.get("desc")})
+            e["qty"] += q
+            e["value"] += _n(r.get("value"))
+    return m
+
+
+def _lookup(m, sku):
+    for k in keys(sku):
+        if k in m:
+            return m[k]
+    return None

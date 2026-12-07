@@ -14,13 +14,13 @@ same proposal the app makes its own shortlist within the store's budget:
   4. One piece per design, two if it sold 6 or more in 90 days.
   5. Fill from the top of the ranking until the budget (at Titan's billed price) is spent.
 
-One-day bulk orders are left out of the sales counts, as on the re-order page. Every pick carries
+One-day bulk orders are left out of the sales counts. Every pick carries
 its reasons; every manager line the app would not have picked carries the flags that explain why.
 """
 
 from .alignment import TOP_RANKS, lookup
 from .compute import keys
-from .reorder import BRANDS, _lookup, _n, _sales_index, _stock_index
+from .salesdata import BRANDS, _lookup, _n, _sales_index, _stock_index
 
 DEFAULTS = {
     "budget": {"mall": 300000, "nirala": 300000, "fastrack": 100000},

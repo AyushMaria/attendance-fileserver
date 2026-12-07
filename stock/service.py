@@ -14,7 +14,7 @@ import hmac
 import json
 import secrets
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import auth
 from .compute import KINDS, STORES, compute, is_watch, store as titan_store
@@ -22,7 +22,6 @@ from .incentives import DEFAULT_SCHEMES, KINDS as SCHEME_KINDS, STATUSES, TITAN_
 from .incentives import now_iso
 from .parse import parse as parse_file
 from .reports import MAX_ROWS, rows_hash, slim
-from .reorder import suggest as reorder_suggest
 
 # Attendance store -> the Titan stores it runs.
 TITAN_FOR = {"mall": ["mall", "fastrack"], "nirala": ["nirala"]}
@@ -100,21 +99,43 @@ def append_log(conn, entry):
 
 # ---- dashboard -------------------------------------------------------------------
 
+def with_alignment_ages(reports, alignment):
+    """Use the weekly alignment report for shelf age and Titan's seller rating, in place of a store's
+    buffer report, whenever the alignment report is as new or newer. Ages are moved on by the days
+    between the alignment report and the closing stock, so they don't go stale during the week."""
+    stores = (alignment or {}).get("stores") or {}
+    al_date = (alignment or {}).get("date")
+    out = dict(reports)
+    for sid, a in stores.items():
+        rows = a.get("rows")
+        if not rows or not al_date:
+            continue
+        rep = dict(out.get(sid) or {})
+        buf = rep.get("buffer") or {}
+        if buf.get("reportDate") and str(buf["reportDate"])[:10] > al_date:
+            continue
+        stock_date = str(((rep.get("stock") or {}).get("reportDate")) or "")[:10]
+        try:
+            shift = max((date.fromisoformat(stock_date) - date.fromisoformat(al_date)).days, 0) if stock_date else 0
+        except ValueError:
+            shift = 0
+        aged = [{**r, "shelf_age": (r["shelf_age"] + shift) if r.get("shelf_age") is not None else None} for r in rows]
+        rep["buffer"] = {"rows": aged, "reportDate": al_date, "source": "alignment",
+                         "uploaded_at": alignment.get("uploaded_at"), "by": alignment.get("by"),
+                         "filename": alignment.get("filename")}
+        out[sid] = rep
+    return out
+
+
 def dashboard(user, conn):
     m = me(user, conn)
     # Every store feeds the transfer suggestions, so compute on everything, then show each login only its stores.
-    d = compute(read_all(conn))
+    d = compute(with_alignment_ages(read_all(conn), kv_get(conn, "alignment")))
     names = {s["name"] for s in STORES if s["id"] in m["stores"]}
     return {**d, "stock": [r for r in d["stock"] if r["store"] in names],
             "sales": [r for r in d["sales"] if r["store"] in names],
             "files": [f for f in d["files"] if f["store"] in names],
             "matched": {k: v for k, v in d["matched"].items() if k in names}, "me": m}
-
-
-def reorder(user, conn):
-    """Re-order suggestions for the stores this login may see."""
-    m = me(user, conn)
-    return {**reorder_suggest(read_all(conn), m["stores"]), "me": m}
 
 
 # ---- uploads from the browser ------------------------------------------------------

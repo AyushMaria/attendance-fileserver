@@ -2,7 +2,7 @@
 {% block title %}Stock · Attendance{% endblock %}
 {% block stock %}
   <div>
-    <div class="topbar"><h1>Titan stock health</h1><nav class="nav">{% if stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}">Upload reports</a>{% endif %}<a href="{{ url_for('stock.orders_page') }}">Orders</a><a href="{{ url_for('stock.reorder_page') }}">Re-order</a><a href="{{ url_for('stock.incentives_page') }}">Incentives →</a></nav></div>
+    <div class="topbar"><h1>Titan stock health</h1><nav class="nav">{% if stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}">Upload reports</a>{% endif %}<a href="{{ url_for('stock.orders_page') }}">Orders</a><a href="{{ url_for('stock.incentives_page') }}">Incentives →</a></nav></div>
     {% if stk.role == 'admin' %}<p class="muted" style="margin:2px 0 0">View only.</p>{% endif %}
     <p id="lede" class="muted" style="font-size:15px;margin:6px 0 0"></p>
   </div>
@@ -11,7 +11,7 @@
   <div class="tiles" id="tiles"></div>
 
   <div class="grid2">
-    <div class="card"><h2>Stock by days on shelf</h2><div class="bars" id="ageBars"></div><p class="note">Age unknown = items missing from Titan's buffer report.</p></div>
+    <div class="card"><h2>Stock by days on shelf</h2><div class="bars" id="ageBars"></div><p class="note">Age unknown = items missing from Titan's alignment report (or buffer report).</p></div>
     <div class="card"><h2>Over 6 months, by brand</h2><div class="bars" id="brandBars"></div></div>
   </div>
   <div class="card"><h2>Titan's verdict on your stock</h2><div class="bars" id="statusBars"></div><p class="note">EOL = discontinued by Titan. No Consumption = in stock but not selling.</p></div>
@@ -38,18 +38,18 @@
   <details class="card"><summary>How these numbers are worked out</summary>
     <ul>
       <li>Stock value is the closing stock report's total at UCP (MRP).</li>
-      <li>Days on shelf come from Titan's buffer report (Shelf Age), matched to the closing stock by SKU. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
-      <li>Pieces the buffer report still shows in transit are counted as new (0 days).</li>
-      <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller in the other store's buffer report.</li>
+      <li>Days on shelf come from Shelf Age in Nikhil's weekly alignment report (Buffers sheet), moved on by the days since that report, and matched to the closing stock by SKU. A store's buffer report is used instead only if it is newer. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
+      <li>Pieces Titan's report still shows in transit are counted as new (0 days).</li>
+      <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller for the other store in Titan's report.</li>
       <li>Watch sales leave out fragrance, clocks, packaging and other non-watch lines. Returns reduce the totals.</li>
       <li>Customer names and phone numbers are never uploaded.</li>
-      <li>Managers see their own stores. Transfer suggestions still compare against the other stores' buffer reports.</li>
+      <li>Managers see their own stores. Transfer suggestions still compare against the other stores.</li>
     </ul>
   </details>
 {% endblock %}
 {% block stock_scripts %}
 <script>
-const KIND={stock:'Closing stock',buffer:'Buffer report',sales:'CRO-wise sales'};
+const KIND={stock:'Closing stock',buffer:'Buffer report (optional)',sales:'CRO-wise sales',alignment:'Alignment report (weekly)'};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const inr=v=>{const a=Math.abs(v),sg=v<0?'-':'';if(a>=1e7)return sg+'₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return sg+'₹'+(a/1e5).toFixed(1)+' L';return sg+'₹'+Math.round(a).toLocaleString('en-IN');};
@@ -120,7 +120,7 @@ function draw(){
     return `<button type="button" data-from="${esc(f)}" data-to="${esc(t)}">⬇ Excel: ${esc(f)} → ${esc(t)} (${num(q)} pcs)</button>`;}).join('');
   document.querySelectorAll('#trExport button').forEach(b=>b.onclick=()=>exportTransfer(b.dataset.from,b.dataset.to,b));
   table($('#tTransfer'),[{t:'Item'},{t:'From'},{t:'To'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'At the other store'}],
-    T.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),esc(r.to_store),num(r.shelf_age),num(r.qty),inr(r.value),esc(r.other_store_status)]),'Nothing to move right now. This needs both stores\' buffer reports.');
+    T.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),esc(r.to_store),num(r.shelf_age),num(r.qty),inr(r.value),esc(r.other_store_status)]),'Nothing to move right now. This needs the alignment report.');
   const sl=S.filter(r=>r.shelf_age>180).sort((a,b)=>b.value-a.value).slice(0,30);
   table($('#tSludge'),[{t:'Item'},{t:'Store'},{t:'Days',n:1},{t:'Pcs',n:1},{t:'Value',n:1},{t:'Titan says'}],
     sl.map(r=>[`${esc(r.sku)}<div class="muted">${esc(r.desc)}</div>`,esc(r.store),num(r.shelf_age),num(r.qty),inr(r.value),`${esc(r.status)}${r.best_buy!=='NORMAL'?' <span class="pill">'+esc(r.best_buy)+'</span>':''}`]),'No stock over 6 months.');
@@ -134,7 +134,7 @@ function draw(){
   const F=D.files.filter(f=>view==='all'||f.store===view);
   const BY={owner:D.me?.role==='owner'?'You':'Owner',manager:'Manager',gmail:'Email'};
   table($('#tFiles'),[{t:'Store'},{t:'Report'},{t:'Report date'},{t:'Uploaded'},{t:'From'},{t:'Rows',n:1},{t:''}],
-    F.map(f=>[esc(f.store),KIND[f.kind],esc(f.report_date),f.uploaded_at?when(f.uploaded_at):'<span class="muted">Not yet</span>',esc(BY[f.by]||''),f.rows?num(f.rows):'',f.uploaded_at&&D.me?.role==='owner'?`<button class="link" data-store="${esc(f.store)}" data-kind="${f.kind}">Remove</button>`:'']),'');
+    F.map(f=>[esc(f.store),KIND[f.kind],esc(f.report_date),f.uploaded_at?when(f.uploaded_at):'<span class="muted">Not yet</span>',esc(BY[f.by]||''),f.rows?num(f.rows):'',f.uploaded_at&&f.kind!=='alignment'&&D.me?.role==='owner'?`<button class="link" data-store="${esc(f.store)}" data-kind="${f.kind}">Remove</button>`:'']),'');
   document.querySelectorAll('#tFiles button[data-kind]').forEach(b=>b.onclick=()=>removeFile(b.dataset.store,b.dataset.kind));
 }
 const STORE_ID={'Titan Nirala':'nirala','Titan Mall':'mall','Fastrack Store':'fastrack'};
