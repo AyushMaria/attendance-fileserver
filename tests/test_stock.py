@@ -256,3 +256,34 @@ def test_parse_xlsx_and_csv():
                           "cro": "Ram", "qty": 1.0, "mrp": 10000.0, "net": 9500.0}]
     assert "Secret" not in json.dumps(s)                                             # customers never kept
     assert P.parse(b"random text")["error"]
+
+
+# ---- CRO sales history ----------------------------------------------------------------
+
+def _sale(sku, day, qty=1):
+    return {"sku": sku, "date": day, "type": "INV", "brand": "TITAN", "brand_code": "TI", "cro": "Ram",
+            "qty": qty, "mrp": 1000, "net": 1000}
+
+
+def test_sales_build_up_a_history(world, as_user, conn):
+    mgr = as_user(world["mall_mgr"])
+    history = [_sale("A1", "2025-04-02"), _sale("A2", "2026-11-30"), _sale("A3", "2026-12-07")]
+    r = mgr.post("/stock/api/upload", json={"store": "mall", "kind": "sales", "rows": history, "filename": "h.xlsx"}).get_json()
+    assert r["history"] == {"from": "2025-04-02", "to": "2026-12-07", "file_from": "2025-04-02", "file_to": "2026-12-07"}
+    # The next day's file adds its day and keeps the rest
+    r = mgr.post("/stock/api/upload", json={"store": "mall", "kind": "sales", "rows": [_sale("B1", "2026-12-08")],
+                                            "filename": "d.xlsx"}).get_json()
+    assert r["rows"] == 1 and r["history"]["from"] == "2025-04-02" and r["history"]["to"] == "2026-12-08"
+    # Re-sending a day replaces that day, never doubles it
+    mgr.post("/stock/api/upload", json={"store": "mall", "kind": "sales", "rows": [_sale("B1", "2026-12-08", 2)],
+                                        "filename": "d2.xlsx"})
+    rows = svc.read_report(conn, "mall", "sales")["rows"]
+    assert sorted((x["sku"], x["date"], x["qty"]) for x in rows) == [
+        ("A1", "2025-04-02", 1), ("A2", "2026-11-30", 1), ("A3", "2026-12-07", 1), ("B1", "2026-12-08", 2)]
+    assert svc.read_report(conn, "mall", "sales")["reportDate"] == "2025-04-02 to 2026-12-08"
+
+
+def test_sales_history_trims_past_25_months():
+    from stock.reports import merge_sales
+    rows, h = merge_sales([_sale("OLD", "2024-01-01"), _sale("A1", "2025-06-01")], [_sale("B1", "2026-12-08")])
+    assert [r["sku"] for r in rows] == ["A1", "B1"] and h["from"] == "2025-06-01"

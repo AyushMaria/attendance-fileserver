@@ -167,7 +167,7 @@ async function exportTransfer(from,to,btn){
   finally{btn.disabled=false;}
 }
 async function removeFile(store,kind){
-  if(!confirm(`Remove ${store}'s ${KIND[kind]}? The manager will need to upload it again.`))return;
+  if(!confirm(kind==='sales'?`Remove ${store}'s whole CRO sales history? The manager will need to upload it all again.`:`Remove ${store}'s ${KIND[kind]}? The manager will need to upload it again.`))return;
   const res=await api(`{{ url_for('stock.api_remove') }}?store=${STORE_ID[store]}&kind=${kind}`,{method:'DELETE'});
   if(res.ok)load();else alert('Could not remove it.');
 }

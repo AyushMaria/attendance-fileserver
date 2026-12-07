@@ -21,7 +21,7 @@ from .compute import KINDS, STORES, compute, is_watch, store as titan_store
 from .incentives import DEFAULT_SCHEMES, KINDS as SCHEME_KINDS, STATUSES, TITAN_FLAGS, clean_scheme, evaluate, take_snapshot
 from .incentives import now_iso
 from .parse import parse as parse_file
-from .reports import MAX_ROWS, rows_hash, slim
+from .reports import MAX_ROWS, merge_sales, rows_hash, slim
 
 # Attendance store -> the Titan stores it runs.
 TITAN_FOR = {"mall": ["mall", "fastrack"], "nirala": ["nirala"]}
@@ -161,13 +161,25 @@ def upload(user, conn, body):
            "reportDate": str(body.get("reportDate") or "")[:40], "uploaded_at": now_iso(),
            "by": "owner" if user["role"] == "owner" else "manager", "by_user": user["display_name"],
            "rows": slim(kind, rows)}
+    file_rows = len(doc["rows"])
+    doc["file_hash"] = rows_hash(doc["rows"])
+    if kind == "sales":
+        _add_to_history(conn, store_id, doc)
     doc["hash"] = rows_hash(doc["rows"])
     save_report(conn, store_id, kind, doc)
     if kind == "stock":
         from .order_service import track_stock
         track_stock(conn, store_id, doc)
-    return {"ok": True, "store": s["name"], "kind": kind, "rows": len(doc["rows"]), "reportDate": doc["reportDate"],
-            "uploaded_at": doc["uploaded_at"]}, 200
+    return {"ok": True, "store": s["name"], "kind": kind, "rows": file_rows, "reportDate": doc["reportDate"],
+            "uploaded_at": doc["uploaded_at"], "history": doc.get("history")}, 200
+
+
+def _add_to_history(conn, store_id, doc):
+    """CRO sales build up: the new file replaces the days it covers and keeps every other day."""
+    prev = read_report(conn, store_id, "sales") or {}
+    doc["rows"], h = merge_sales(prev.get("rows"), doc["rows"])
+    doc["history"] = h
+    doc["reportDate"] = f"{h['from']} to {h['to']}" if h["from"] else doc.get("reportDate", "")
 
 
 def upload_status(user, conn, store_id):
@@ -357,7 +369,7 @@ def email_import(conn, body):
     slim_rows = slim(kind, rows)
     h = rows_hash(slim_rows)
     prev = read_report(conn, store_id, kind)
-    if prev and (prev.get("hash") or rows_hash(prev.get("rows") or [])) == h:
+    if prev and (prev.get("file_hash") or prev.get("hash") or rows_hash(prev.get("rows") or [])) == h:
         return done("unchanged", kind=kind, store=s["name"], rows=len(slim_rows), reason="Same data as the report already loaded.")
     # Never let an older email replace a report that came from a newer one.
     prev_date = _date(((prev or {}).get("source") or {}).get("email_date"))
@@ -369,7 +381,10 @@ def email_import(conn, body):
            "reportDate": str(parsed.get("reportDate") or (f"emailed {email_date[:10]}" if email_date else ""))[:40],
            "uploaded_at": now_iso(), "by": "gmail",
            "source": {"from": sender[:120], "email_date": email_date, "messageId": message_id},
-           "hash": h, "rows": slim_rows}
+           "file_hash": h, "rows": slim_rows}
+    if kind == "sales":
+        _add_to_history(conn, store_id, doc)
+    doc["hash"] = rows_hash(doc["rows"])
     save_report(conn, store_id, kind, doc)
     if kind == "stock":
         from .order_service import track_stock

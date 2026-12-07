@@ -84,7 +84,7 @@ $('#go').onclick=async()=>{
     try{
       const res=await api('{{ url_for('stock.api_upload') }}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({store,kind,filename:p.file,reportDate:p.reportDate,storeCode:p.storeCode,rows:p.rows})});
       const j=await res.json().catch(()=>({}));
-      if(res.ok&&j.ok){p.ok=true;p.done=`Uploaded, ${j.rows.toLocaleString('en-IN')} rows.`;}
+      if(res.ok&&j.ok){p.ok=true;p.done=`Uploaded, ${j.rows.toLocaleString('en-IN')} rows.`+(j.history&&j.history.from?` Sales history now runs ${j.history.from} to ${j.history.to}.`:'');}
       else{p.ok=false;p.done=res.status===413?'This file is too large to upload.':(j.error||'Upload failed, please try again.');allOk=false;}
     }catch{p.ok=false;p.done='No connection, please try again.';allOk=false;}
   }
