@@ -13,7 +13,7 @@ from stock import service as svc
 
 STOCK_ROWS = [{"sku": "NM1234SL01", "desc": "Old watch", "brand": "TITAN", "qty": 2, "ucp": 10000, "value": 20000},
               {"sku": "90123AP02", "desc": "New watch", "brand": "FASTRACK", "qty": 1, "ucp": 2995, "value": 2995}]
-BUFFER_ROWS = [{"sku": "1234SL01", "site": 2, "transit": 0, "shelf_age": 400, "status": "Slow Seller", "best_buy": "NORMAL"},
+AGE_ROWS = [{"sku": "1234SL01", "site": 2, "transit": 0, "shelf_age": 400, "status": "Slow Seller", "best_buy": "NORMAL"},
                {"sku": "90123AP02", "site": 1, "transit": 0, "shelf_age": 20, "status": "Fast Seller", "best_buy": "NORMAL"}]
 SALES_ROWS = [{"sku": "NM1234SL01", "date": "2026-11-08", "type": "INV", "brand": "TITAN", "brand_code": "TN",
                "cro": "Ram", "qty": 1, "mrp": 10000, "net": 9500},
@@ -41,11 +41,13 @@ def upload(c, store, kind, rows, **extra):
                                              "reportDate": "2026-12-01", **extra})
 
 
-def fill(c):
+def fill(c, conn):
     for store in ("mall", "nirala"):
         assert upload(c, store, "stock", STOCK_ROWS).status_code == 200
         assert upload(c, store, "sales", SALES_ROWS).status_code == 200
-    assert upload(c, "mall", "buffer", BUFFER_ROWS).status_code == 200
+    # Shelf ages come from the weekly alignment report: the Mall's rows, as of the closing stock's date
+    svc.kv_set(conn, "alignment", {"date": "2026-12-01", "stores": {"mall": {"groups": [], "rows": AGE_ROWS}}, "skus": {}})
+    conn.commit()
 
 
 # ---- who sees what ---------------------------------------------------------------
@@ -96,8 +98,8 @@ def test_uploads_respect_stores(world, as_user, conn):
         == ("stock.upload", "fastrack:stock")
 
 
-def test_dashboard_shows_each_login_its_stores(world, as_user):
-    fill(as_user(world["owner"]))
+def test_dashboard_shows_each_login_its_stores(world, as_user, conn):
+    fill(as_user(world["owner"]), conn)
     d = as_user(world["mall_mgr"]).get("/stock/api/data").get_json()
     assert {r["store"] for r in d["stock"]} == {"Titan Mall"}
     assert {f["store"] for f in d["files"]} == {"Titan Mall", "Fastrack Store"}
@@ -112,7 +114,7 @@ def test_dashboard_shows_each_login_its_stores(world, as_user):
 
 def test_only_owner_removes_and_sees_import_log(world, as_user, conn):
     owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
-    fill(owner)
+    fill(owner, conn)
     assert mgr.delete("/stock/api/upload?store=mall&kind=stock").status_code == 403
     assert mgr.get("/stock/api/imports").status_code == 404
     assert owner.delete("/stock/api/upload?store=mall&kind=stock").get_json() == {"ok": True, "removed": 1}
@@ -129,9 +131,9 @@ SCHEME = {"name": "Old stock push", "kind": "ageing", "status": "active", "store
                      "percent": 0, "flat": 0, "top_bonus": 500}}
 
 
-def test_schemes(world, as_user):
+def test_schemes(world, as_user, conn):
     owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
-    fill(owner)
+    fill(owner, conn)
     assert mgr.post("/stock/api/incentives", json={"action": "save", "scheme": SCHEME}).status_code == 403
     r = owner.post("/stock/api/incentives", json={"action": "save", "scheme": SCHEME}).get_json()
     s = r["scheme"]

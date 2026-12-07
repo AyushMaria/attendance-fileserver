@@ -11,7 +11,7 @@
   <div class="tiles" id="tiles"></div>
 
   <div class="grid2">
-    <div class="card"><h2>Stock by days on shelf</h2><div class="bars" id="ageBars"></div><p class="note">Age unknown = items missing from Titan's alignment report (or buffer report).</p></div>
+    <div class="card"><h2>Stock by days on shelf</h2><div class="bars" id="ageBars"></div><p class="note">Age unknown = items missing from Titan's alignment report.</p></div>
     <div class="card"><h2>Over 6 months, by brand</h2><div class="bars" id="brandBars"></div></div>
   </div>
   <div class="card"><h2>Titan's verdict on your stock</h2><div class="bars" id="statusBars"></div><p class="note">EOL = discontinued by Titan. No Consumption = in stock but not selling.</p></div>
@@ -38,7 +38,7 @@
   <details class="card"><summary>How these numbers are worked out</summary>
     <ul>
       <li>Stock value is the closing stock report's total at UCP (MRP).</li>
-      <li>Days on shelf come from Shelf Age in Nikhil's weekly alignment report (Buffers sheet), moved on by the days since that report, and matched to the closing stock by SKU. A store's buffer report is used instead only if it is newer. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
+      <li>Days on shelf come from Shelf Age in Nikhil's weekly alignment report (Buffers sheet), moved on by the days since that report, and matched to the closing stock by SKU. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
       <li>Pieces Titan's report still shows in transit are counted as new (0 days).</li>
       <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller for the other store in Titan's report.</li>
       <li>Watch sales leave out fragrance, clocks, packaging and other non-watch lines. Returns reduce the totals.</li>
@@ -49,7 +49,7 @@
 {% endblock %}
 {% block stock_scripts %}
 <script>
-const KIND={stock:'Closing stock',buffer:'Buffer report (optional)',sales:'CRO-wise sales',alignment:'Alignment report (weekly)'};
+const KIND={stock:'Closing stock',sales:'CRO-wise sales',alignment:'Alignment report (weekly)'};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const inr=v=>{const a=Math.abs(v),sg=v<0?'-':'';if(a>=1e7)return sg+'₹'+(a/1e7).toFixed(2)+' Cr';if(a>=1e5)return sg+'₹'+(a/1e5).toFixed(1)+' L';return sg+'₹'+Math.round(a).toLocaleString('en-IN');};

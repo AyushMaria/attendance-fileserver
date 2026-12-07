@@ -1,5 +1,5 @@
-"""Shelf ages on the dashboard come from the weekly alignment report (a store's buffer report only if
-newer), moved on by the days since the report; the old buffer report still parses if uploaded."""
+"""Shelf ages on the dashboard come from the weekly alignment report, moved on by the days since the
+report. Titan's buffer report is no longer used: uploading one says so."""
 
 from stock import parse as P
 from stock import service as S
@@ -34,16 +34,6 @@ def test_alignment_rows_feed_the_dashboard_with_ages_moved_on():
     assert {f["kind"] for f in d["files"] if f["store"] == "Titan Mall"} == {"stock", "alignment", "sales"}
 
 
-def test_a_newer_buffer_report_still_wins():
-    a = alignment([["WTAMW", "NU1830KL02", "TI-GREGL", "HEAD", "Fast Seller", 2, 0, 200, "NORMAL", 2]])
-    reports = {"mall": {"stock": {"reportDate": "2026-12-04", "rows": [
-        {"sku": "NU1830KL02", "desc": "x", "brand": "TITAN", "qty": 1, "ucp": 1, "value": 1}]},
-        "buffer": {"reportDate": "2026-12-03", "rows": [{"sku": "NU1830KL02", "site": 1, "transit": 0,
-                                                        "shelf_age": 5, "status": "Slow Seller"}]}}}
-    d = S.compute(S.with_alignment_ages(reports, a))
-    assert d["stock"][0]["shelf_age"] == 5 and d["stock"][0]["status"] == "Slow Seller"
-
-
 def test_dashboard_uses_the_uploaded_alignment_report(world, as_user, conn):  # noqa: F811
     owner = as_user(world["owner"])
     S.kv_set(conn, "alignment", alignment([["WTAMW", "NU1830KL02", "TI-GREGL", "HEAD", "Fast Seller", 1, 0, 40, "NORMAL", 1]]))
@@ -55,11 +45,10 @@ def test_dashboard_uses_the_uploaded_alignment_report(world, as_user, conn):  # 
     assert owner.get("/stock/reorder").status_code == 404                   # the old re-order page is gone
 
 
-def test_buffer_report_still_parses():
+def test_buffer_report_is_turned_away(world, as_user):  # noqa: F811
     head = ["Buffer Size", "Stock Location", "SKU", "SKU Description", "Inventory at Transit", "Inventory at Site",
-            "Replenishment Time", "Price Band", "Brand", "PMR Status", "EOSS-BEST BUY", "Validity_State",
-            "Product Status", "Shelf Age", "Sale Rate"]
-    row = [3, "WTAMW", "NU1830KL02", "Edge black", 1, 2, 3, "Above 10000", "ED", "ACTIVE", "NORMAL", "Valid",
-           "Very Fast Seller", "1,017.00", 0.22]
-    r = P.parse(xlsx_bytes([head, row]))
-    assert r["kind"] == "buffer" and r["storeCode"] == "WTAMW" and r["rows"][0]["shelf_age"] == 1017
+            "Product Status", "Shelf Age"]
+    r = P.parse(xlsx_bytes([head, [3, "WTAMW", "NU1830KL02", "Edge black", 1, 2, "Very Fast Seller", 1017]]))
+    assert "no longer uses" in r["error"]
+    rows = [{"sku": "A1", "site": 1, "transit": 0, "shelf_age": 5, "status": "Fast Seller"}]
+    assert upload(as_user(world["owner"]), "mall", "buffer", rows).status_code == 400

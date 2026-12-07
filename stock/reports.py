@@ -10,8 +10,6 @@ from .jsnum import js_str, tidy
 MAX_ROWS = 50000
 KEEP = {
     "stock": ["sku", "desc", "brand", "qty", "ucp", "value"],
-    "buffer": ["sku", "site", "transit", "shelf_age", "status", "best_buy", "pmr", "sale_rate",
-               "buffer", "validity", "desc", "brand", "band", "replen"],
     "sales": ["sku", "date", "type", "brand", "brand_code", "cro", "qty", "mrp", "net"],
 }
 

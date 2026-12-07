@@ -1,4 +1,4 @@
-// Reads a Titan portal report (closing stock, buffer, or CRO-wise sales) into compact rows.
+// Reads a Titan portal report (closing stock or CRO-wise sales) into compact rows.
 // Customer names and phone numbers are never read, so they never leave the manager's device.
 (function (root) {
   const clean = (v) => (v == null ? '' : String(v).trim());
@@ -34,7 +34,7 @@
 
   function detect(head) {
     const h = new Set(head.map((x) => x.toUpperCase()));
-    if (h.has('SHELF AGE') && h.has('INVENTORY AT SITE') && h.has('SKU')) return 'buffer';
+    if (h.has('SHELF AGE') && h.has('INVENTORY AT SITE') && h.has('SKU')) return 'buffer';  // only to say it is no longer used
     if (h.has('CRO NAME') && h.has('INVDATE') && h.has('ITEMNUMBER')) return 'sales';
     if (h.has('ITEMNUMBER') && h.has('QTY') && (h.has('TOTALUCP') || h.has('UCP')) && !h.has('INVDATE')) return 'stock';
     return null;
@@ -42,7 +42,8 @@
 
   function parse(XLSX, data) {
     const s = sheetRows(XLSX, data);
-    if (!s) return { error: "This doesn't look like a closing stock, buffer or CRO-wise sales report from the Titan portal." };
+    if (!s) return { error: "This doesn't look like a closing stock or CRO-wise sales report from the Titan portal." };
+    if (s.kind === 'buffer') return { error: "This is Titan's buffer report, which the site no longer uses. Shelf ages now come from the weekly alignment report: upload it on the Orders page." };
     const idx = {};
     s.head.forEach((k, i) => { const u = k.toUpperCase(); if (!(u in idx)) idx[u] = i; });
     const g = (r, k) => (idx[k] == null ? null : r[idx[k]]);
@@ -57,24 +58,6 @@
         const code = clean(g(r, 'STORE CODE')).toUpperCase(); if (code) codes[code] = (codes[code] || 0) + 1;
         if (!reportDate) reportDate = ymd(g(r, 'DATE'));
         rows.push({ sku, desc: clean(g(r, 'ITEMDESCRIPTION')).slice(0, 80), brand: clean(g(r, 'BRAND')), qty, ucp, value: total });
-      }
-    } else if (s.kind === 'buffer') {
-      for (const r of s.body) {
-        const sku = clean(g(r, 'SKU')); if (!sku) continue;
-        const code = clean(g(r, 'STOCK LOCATION')).toUpperCase(); if (code) codes[code] = (codes[code] || 0) + 1;
-        const site = num(g(r, 'INVENTORY AT SITE')), transit = num(g(r, 'INVENTORY AT TRANSIT'));
-        const status = clean(g(r, 'PRODUCT STATUS'));
-        // Rows with no stock and nothing coming are only needed for their status (transfer check).
-        rows.push({
-          sku, site, transit,
-          shelf_age: g(r, 'SHELF AGE') == null || g(r, 'SHELF AGE') === '' ? null : num(g(r, 'SHELF AGE')),
-          status, best_buy: clean(g(r, 'EOSS-BEST BUY')) || 'NORMAL', pmr: clean(g(r, 'PMR STATUS')),
-          sale_rate: num(g(r, 'SALE RATE')),
-          // For re-order suggestions: Titan's target stock, whether Titan still replenishes it, and what it is.
-          buffer: num(g(r, 'BUFFER SIZE')), validity: clean(g(r, 'VALIDITY_STATE')),
-          desc: clean(g(r, 'SKU DESCRIPTION')).slice(0, 80), brand: clean(g(r, 'BRAND')),
-          band: clean(g(r, 'PRICE BAND')), replen: num(g(r, 'REPLENISHMENT TIME')),
-        });
       }
     } else if (s.kind === 'sales') {
       for (const r of s.body) {

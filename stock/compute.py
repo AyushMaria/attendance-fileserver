@@ -1,5 +1,5 @@
-"""Joins each store's closing stock to its buffer report and shapes the rows the
-dashboard draws. A line-for-line port of lib/compute.js from titan-stock-health."""
+"""Joins each store's closing stock to its shelf ages (from the weekly alignment report) and shapes
+the rows the dashboard draws. Started as a port of lib/compute.js from titan-stock-health."""
 
 import re
 
@@ -11,7 +11,7 @@ STORES = [
     {"id": "fastrack", "name": "Fastrack Store", "code": ""},
 ]
 STORE_IDS = [s["id"] for s in STORES]
-KINDS = ["stock", "buffer", "sales"]
+KINDS = ["stock", "sales"]
 
 
 def store(store_id):
@@ -58,7 +58,7 @@ def bucket(age):
     return "12+ M"
 
 
-def buffer_index(buf):
+def age_index(buf):
     m = {}
     for r in buf or []:
         m["=" + norm(r.get("sku"))] = r
@@ -91,21 +91,22 @@ def _rows(reports, store_id, kind):
 
 
 def compute(reports):
-    """reports: {store_id: {stock?: {rows, ...}, buffer?: {...}, sales?: {...}}}"""
-    idx = {s["id"]: buffer_index(_rows(reports, s["id"], "buffer")) for s in STORES}
+    """reports: {store_id: {stock?: {rows, ...}, sales?: {...}, ages?: {...}}}
+    ages: that store's rows from the weekly alignment report (service.load_reports adds them)."""
+    idx = {s["id"]: age_index(_rows(reports, s["id"], "ages")) for s in STORES}
     stock = []
     for s in STORES:
         st = _rows(reports, s["id"], "stock")
         if not st:
             continue
-        has_buffer = bool((reports.get(s["id"]) or {}).get("buffer"))
+        has_ages = bool((reports.get(s["id"]) or {}).get("ages"))
         for r in st:
             qty_all = r.get("qty")
             if not truthy(qty_all):
                 continue
-            b = find(idx[s["id"]], r.get("sku")) if has_buffer else None
+            b = find(idx[s["id"]], r.get("sku")) if has_ages else None
             age0 = b.get("shelf_age") if b else None
-            # Pieces the buffer report still shows in transit have just arrived: count them at 0 days.
+            # Pieces Titan's report still shows in transit have just arrived: count them at 0 days.
             fresh = min(qty_all, max(0, qty_all - max(0, _n(b.get("site"))))) if b and age0 is not None else 0
             if 0 < fresh < qty_all:
                 parts = [(qty_all - fresh, age0), (fresh, 0)]
@@ -115,7 +116,7 @@ def compute(reports):
                 transfer, other_store_status, to_store = False, "", ""
                 if age is not None and age > 180:
                     for o in STORES:
-                        if o["id"] == s["id"] or not (reports.get(o["id"]) or {}).get("buffer"):
+                        if o["id"] == s["id"] or not (reports.get(o["id"]) or {}).get("ages"):
                             continue
                         ob = find(idx[o["id"]], r.get("sku"))
                         if ob and ob.get("status") in FAST:
@@ -141,9 +142,9 @@ def compute(reports):
                           "qty": r.get("qty"), "net": r.get("net"), "type": r.get("type")})
     files = []
     for s in STORES:
-        for k in KINDS:
+        for k in KINDS + ["ages"]:
             f = (reports.get(s["id"]) or {}).get(k) or {}
-            files.append({"store": s["name"], "kind": "alignment" if f.get("source") == "alignment" else k,
+            files.append({"store": s["name"], "kind": "alignment" if k == "ages" else k,
                           "uploaded_at": f.get("uploaded_at") or None,
                           "report_date": f.get("reportDate") or "", "rows": len(f.get("rows") or []),
                           "filename": f.get("filename") or "", "store_code": f.get("storeCode") or "",

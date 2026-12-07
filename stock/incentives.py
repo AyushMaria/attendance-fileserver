@@ -6,7 +6,7 @@ import re
 import time
 from datetime import datetime, timezone
 
-from .compute import STORES, buffer_index, compute, find, is_watch, keys
+from .compute import STORES, age_index, compute, find, is_watch, keys
 from .jsnum import js_number, js_str, tidy, truthy
 
 KINDS = ["seasonal", "ageing", "custom"]
@@ -193,7 +193,7 @@ def evaluate(scheme, reports, allowed):
     for sid in store_ids:
         s = next(x for x in STORES if x["id"] == sid)
         rep = reports.get(sid) or {}
-        idx = buffer_index(((rep.get("buffer") or {}).get("rows")))
+        idx = age_index(((rep.get("ages") or {}).get("rows")))
         ok = _matcher(scheme, sid, idx)
         cro = {}
         for r in ((rep.get("sales") or {}).get("rows") or []):

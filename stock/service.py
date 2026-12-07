@@ -69,8 +69,14 @@ def read_report(conn, store_id, kind):
 def read_all(conn):
     out = {}
     for row in conn.execute("SELECT store, kind, doc FROM stock_reports"):
-        out.setdefault(row["store"], {})[row["kind"]] = json.loads(row["doc"])
+        if row["kind"] in KINDS:        # old buffer reports, if any are still stored, are ignored
+            out.setdefault(row["store"], {})[row["kind"]] = json.loads(row["doc"])
     return out
+
+
+def load_reports(conn):
+    """Every store's reports, with shelf ages from the weekly alignment report added as "ages"."""
+    return with_alignment_ages(read_all(conn), kv_get(conn, "alignment"))
 
 
 def save_report(conn, store_id, kind, doc):
@@ -100,9 +106,9 @@ def append_log(conn, entry):
 # ---- dashboard -------------------------------------------------------------------
 
 def with_alignment_ages(reports, alignment):
-    """Use the weekly alignment report for shelf age and Titan's seller rating, in place of a store's
-    buffer report, whenever the alignment report is as new or newer. Ages are moved on by the days
-    between the alignment report and the closing stock, so they don't go stale during the week."""
+    """Add each store's rows from the weekly alignment report (shelf age, Titan's seller rating,
+    stock in store and on the way) as "ages". Ages are moved on by the days between the alignment
+    report and the closing stock, so they don't go stale during the week."""
     stores = (alignment or {}).get("stores") or {}
     al_date = (alignment or {}).get("date")
     out = dict(reports)
@@ -111,18 +117,14 @@ def with_alignment_ages(reports, alignment):
         if not rows or not al_date:
             continue
         rep = dict(out.get(sid) or {})
-        buf = rep.get("buffer") or {}
-        if buf.get("reportDate") and str(buf["reportDate"])[:10] > al_date:
-            continue
         stock_date = str(((rep.get("stock") or {}).get("reportDate")) or "")[:10]
         try:
             shift = max((date.fromisoformat(stock_date) - date.fromisoformat(al_date)).days, 0) if stock_date else 0
         except ValueError:
             shift = 0
         aged = [{**r, "shelf_age": (r["shelf_age"] + shift) if r.get("shelf_age") is not None else None} for r in rows]
-        rep["buffer"] = {"rows": aged, "reportDate": al_date, "source": "alignment",
-                         "uploaded_at": alignment.get("uploaded_at"), "by": alignment.get("by"),
-                         "filename": alignment.get("filename")}
+        rep["ages"] = {"rows": aged, "reportDate": al_date, "uploaded_at": alignment.get("uploaded_at"),
+                       "by": alignment.get("by"), "filename": alignment.get("filename")}
         out[sid] = rep
     return out
 
@@ -130,7 +132,7 @@ def with_alignment_ages(reports, alignment):
 def dashboard(user, conn):
     m = me(user, conn)
     # Every store feeds the transfer suggestions, so compute on everything, then show each login only its stores.
-    d = compute(with_alignment_ages(read_all(conn), kv_get(conn, "alignment")))
+    d = compute(load_reports(conn))
     names = {s["name"] for s in STORES if s["id"] in m["stores"]}
     return {**d, "stock": [r for r in d["stock"] if r["store"] in names],
             "sales": [r for r in d["sales"] if r["store"] in names],
@@ -192,7 +194,7 @@ def remove(user, conn, store_id, kind):
 
 def incentives(user, conn):
     m = me(user, conn)
-    schemes, reports = load_schemes(conn), read_all(conn)
+    schemes, reports = load_schemes(conn), load_reports(conn)
     visible = [s for s in schemes if any(i in m["stores"] for i in s["stores"])
                and (m["is_owner"] or s.get("status") != "draft")]
     brands = set()
@@ -228,7 +230,7 @@ def save_scheme(user, conn, body):
         if not s["rules"]["min_days"]:
             s["snapshot"] = None
         elif changed or body.get("refresh_snapshot") or not s["snapshot"]:
-            s["snapshot"] = take_snapshot(s, read_all(conn))
+            s["snapshot"] = take_snapshot(s, load_reports(conn))
         nxt = [s if x["id"] == s["id"] else x for x in schemes] if prev else [s] + schemes
         kv_set(conn, "schemes", nxt)
         return {"ok": True, "scheme": s}, 200
@@ -333,7 +335,7 @@ def email_import(conn, body):
     except Exception:  # noqa: BLE001 - an unreadable file is skipped, not an error
         parsed = {"error": "Could not open the file."}
     if parsed.get("error"):
-        return done("skipped", reason="Not a report this site knows (closing stock, buffer or CRO-wise sales).")
+        return done("skipped", reason=parsed["error"] if "buffer report" in parsed["error"] else "Not a report this site knows (closing stock or CRO-wise sales).")
     kind, rows = parsed["kind"], parsed["rows"]
     store_code = str(parsed.get("storeCode") or "").upper()
     if not rows:
@@ -341,7 +343,7 @@ def email_import(conn, body):
     if len(rows) > MAX_ROWS:
         return done("skipped", kind=kind, reason="The file is too large.")
 
-    # The report's own store code wins; the sender's mailbox is the fallback (buffer reports may not carry one).
+    # The report's own store code wins; the sender's mailbox is the fallback.
     by_code = next((s for s in STORES if s["code"] and s["code"] == store_code), None)
     by_sender = store_from_sender(sender)
     store_id = by_code["id"] if by_code else by_sender

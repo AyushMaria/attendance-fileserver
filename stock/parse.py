@@ -1,4 +1,4 @@
-"""Reads a Titan portal report (closing stock, buffer, or CRO-wise sales) into
+"""Reads a Titan portal report (closing stock or CRO-wise sales) into
 compact rows, on the server, for the Gmail import. The upload page does the
 same in the browser with static/stock/parse.js; this is a port of it.
 
@@ -164,10 +164,14 @@ def sheets(data):
 
 # ---- recognising and reading the report --------------------------------------
 
+BUFFER_GONE = ("This is Titan's buffer report, which the site no longer uses. Shelf ages now come from the "
+               "weekly alignment report: upload it on the Orders page.")
+
+
 def detect(head):
     h = {x.upper() for x in head}
     if "SHELF AGE" in h and "INVENTORY AT SITE" in h and "SKU" in h:
-        return "buffer"
+        return "buffer"         # recognised only to say it is no longer used
     if "CRO NAME" in h and "INVDATE" in h and "ITEMNUMBER" in h:
         return "sales"
     if "ITEMNUMBER" in h and "QTY" in h and ("TOTALUCP" in h or "UCP" in h) and "INVDATE" not in h:
@@ -189,8 +193,10 @@ def _sheet_rows(data):
 def parse(data):
     s = _sheet_rows(data)
     if not s:
-        return {"error": "This doesn't look like a closing stock, buffer or CRO-wise sales report from the Titan portal."}
+        return {"error": "This doesn't look like a closing stock or CRO-wise sales report from the Titan portal."}
     kind, head, body = s
+    if kind == "buffer":
+        return {"error": BUFFER_GONE}
     idx = {}
     for i, k in enumerate(head):
         u = k.upper()
@@ -219,22 +225,6 @@ def parse(data):
                 report_date = ymd(g(r, "DATE"))
             rows.append({"sku": sku, "desc": clean(g(r, "ITEMDESCRIPTION"))[:80], "brand": clean(g(r, "BRAND")),
                          "qty": qty, "ucp": ucp, "value": total})
-    elif kind == "buffer":
-        for r in body:
-            sku = clean(g(r, "SKU"))
-            if not sku:
-                continue
-            count(clean(g(r, "STOCK LOCATION")).upper())
-            age = g(r, "SHELF AGE")
-            # Rows with no stock and nothing coming are only needed for their status (transfer check).
-            rows.append({"sku": sku, "site": num(g(r, "INVENTORY AT SITE")), "transit": num(g(r, "INVENTORY AT TRANSIT")),
-                         "shelf_age": None if age is None or age == "" else num(age),
-                         "status": clean(g(r, "PRODUCT STATUS")), "best_buy": clean(g(r, "EOSS-BEST BUY")) or "NORMAL",
-                         "pmr": clean(g(r, "PMR STATUS")), "sale_rate": num(g(r, "SALE RATE")),
-                         # For re-order suggestions: Titan's target stock, whether Titan still replenishes it, and what it is.
-                         "buffer": num(g(r, "BUFFER SIZE")), "validity": clean(g(r, "VALIDITY_STATE")),
-                         "desc": clean(g(r, "SKU DESCRIPTION"))[:80], "brand": clean(g(r, "BRAND")),
-                         "band": clean(g(r, "PRICE BAND")), "replen": num(g(r, "REPLENISHMENT TIME"))})
     else:
         for r in body:
             sku = clean(g(r, "ITEMNUMBER"))

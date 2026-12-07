@@ -20,7 +20,6 @@
 
   <div class="card">
     <div class="slot" data-kind="stock"><div class="t">Closing stock</div><div class="s">Store closing stock report</div><div class="res"></div></div>
-    <div class="slot" data-kind="buffer"><div class="t">Buffer report (optional)</div><div class="s">Not needed once the weekly alignment report is uploaded on the Orders page</div><div class="res"></div></div>
     <div class="slot" data-kind="sales" style="margin:0"><div class="t">CRO-wise sales</div><div class="s">Sales by salesperson for the period</div><div class="res"></div></div>
     <div id="other" class="res err" style="margin-top:10px"></div>
     <div style="margin-top:14px;display:flex;gap:12px;align-items:center">
@@ -41,7 +40,7 @@
 <script src="{{ url_for('static', filename='stock/parse.js') }}"></script>
 <script>
 const STORES={{ stores|tojson }};
-const NAMES={stock:'Closing stock',buffer:'Buffer report',sales:'CRO-wise sales'};
+const NAMES={stock:'Closing stock',sales:'CRO-wise sales'};
 let store=STORES.length===1?STORES[0].id:'';
 let parsed={};
 const $=s=>document.querySelector(s);
@@ -55,7 +54,7 @@ function drawStores(){
 function slot(kind){return document.querySelector(`.slot[data-kind="${kind}"] .res`);}
 function recheck(){
   const s=STORES.find(x=>x.id===store);
-  for(const k of ['stock','buffer','sales']){
+  for(const k of ['stock','sales']){
     const p=parsed[k], el=slot(k);
     if(!p){el.innerHTML='';continue;}
     let warn='';
@@ -74,7 +73,7 @@ $('#files').onchange=async e=>{
       parsed[r.kind]={...r,file:f.name};
     }catch(err){bad.push(f.name);}
   }
-  $('#other').textContent=bad.length?`Not a report this page knows: ${bad.join(', ')}. Use the closing stock, buffer or CRO-wise sales report from the Titan portal.`:'';
+  $('#other').textContent=bad.length?`Not a report this page knows: ${bad.join(', ')}. Use the closing stock or CRO-wise sales report from the Titan portal.`:'';
   $('#msg').textContent='';e.target.value='';recheck();
 };
 $('#go').onclick=async()=>{
@@ -99,7 +98,7 @@ async function loadStatus(){
     if(!res.ok){$('#statusCard').hidden=true;return;}
     const j=await res.json();
     $('#sname').textContent=STORES.find(s=>s.id===store).name;
-    $('#status').innerHTML=['stock','buffer','sales'].map(k=>{const f=j.files[k];return `<tr><td>${NAMES[k]}</td><td>${esc(f?.reportDate||'')}</td><td>${when(f?.uploaded_at)}</td></tr>`;}).join('');
+    $('#status').innerHTML=['stock','sales'].map(k=>{const f=j.files[k];return `<tr><td>${NAMES[k]}</td><td>${esc(f?.reportDate||'')}</td><td>${when(f?.uploaded_at)}</td></tr>`;}).join('');
     $('#statusCard').hidden=false;
   }catch{}
 }
