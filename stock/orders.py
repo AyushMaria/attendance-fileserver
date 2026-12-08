@@ -41,6 +41,10 @@ DEFAULTS = {
 }
 FILL_OK = 0.95
 EOL = "EOL"           # Titan's status for a design being discontinued
+# Titan's seller rating for a design at a store (PRODUCTSTATUS in the alignment report), as score points.
+TAG_POINTS = {"VERY FAST SELLER": 2, "FAST SELLER": 1.5, "MEDIUM SELLER": 0.5,
+              "SLOW SELLER": -1, "VERY SLOW SELLER": -1.5, "NO CONSUMPTION STOCK POSITIVE": -1.5}
+SLOW_TAGS = {"SLOW SELLER", "VERY SLOW SELLER", "NO CONSUMPTION STOCK POSITIVE"}
 OTHERS = {"mall": ["nirala"], "nirala": ["mall"], "fastrack": ["mall", "nirala"]}
 NAMES = {"mall": "Titan Mall", "nirala": "Titan Nirala", "fastrack": "Fastrack"}
 
@@ -79,7 +83,17 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shel
         if r.get("shelf_age") is not None:
             shelf[k] = r["shelf_age"]
         # Titan's buffer for this design at this store, and what Titan counts on the way
-        buffers[k] = {"buffer": _n(r.get("buffer")), "transit": _n(r.get("transit"))}
+        buffers[k] = {"buffer": _n(r.get("buffer")), "transit": _n(r.get("transit")), "tag": r.get("status") or ""}
+    # Titan's rating of each design at the other store(s), and any store marking it end of life.
+    other_tags, eol = {}, set()
+    for sid, st in ((alignment or {}).get("stores") or {}).items():
+        for r in st.get("rows") or []:
+            k = keys(r.get("sku"))[0]
+            tag = r.get("status") or ""
+            if tag.upper() == EOL:
+                eol.add(k)
+            if sid in OTHERS.get(store_id, []) and tag and k not in other_tags:
+                other_tags[k] = tag
     stock_rows = ((rep.get("stock") or {}).get("rows")) or []
     stock = _stock_index(stock_rows)
     al = alignment or {}
@@ -99,7 +113,7 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shel
             "skus": al.get("skus") or {}, "on_order": on_order or {}, "new_on_order": new_on_order or {}, "cfg": cfg,
             "code_name": code_name, "stock_by_name": stock_by_name, "sales90_by_name": sales90_by_name,
             "shelf": shelf, "buffers": buffers, "history_from": (here or {}).get("first"),
-            "shelf_log": shelf_log or {}, "speed": speed or {},
+            "shelf_log": shelf_log or {}, "speed": speed or {}, "other_tags": other_tags, "eol": eol,
             "has_sales": bool(here), "has_alignment": bool(groups)}
 
 
@@ -161,6 +175,9 @@ def describe(line, ctx):
     # Against Titan's buffer: what the store holds now, what's on the way and what's already ordered.
     holds = site + (b["transit"] if b else 0) + on_order
     shelf_avg = _shelf_avg(ctx, sku, total_here, b)
+    tag = (b or {}).get("tag") or ""
+    other_tag = next((ctx["other_tags"][k] for k in keys(sku) if k in ctx["other_tags"]), "")
+    is_eol = any(k in ctx["eol"] for k in keys(sku)) or (status or "").upper() == EOL
     return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site, **shelf_avg,
             "history": history, "total_here": total_here, "total_other": total_other,
             "last_here": last_here.isoformat() if last_here else None,
@@ -170,7 +187,7 @@ def describe(line, ctx):
             "shelf_age": shelf if site > 0 else None,
             "buffer": b["buffer"] if b else None, "transit": b["transit"] if b else 0, "holds": holds,
             "desc": (st or {}).get("desc") or "", "on_order": on_order,
-            "dg": dg, "rank": rank, "status": status,
+            "dg": dg, "rank": rank, "status": EOL if is_eol else tag, "tag": tag, "other_tag": other_tag,
             "fill": g["fill"] if g else None, "norm": g["norm"] if g else None, "have": g["have"] if g else None}
 
 
@@ -182,6 +199,9 @@ def _score(f):
         s += 0.5 * f["total_here"]      # sold before it ran out
     if f["buffer"] and f["holds"] < f["buffer"]:
         s += 1                          # below Titan's buffer for this store
+    # Titan's own rating here; with none (no stock here), half the weight of the other store's
+    t = TAG_POINTS.get((f.get("tag") or "").upper())
+    s += t if t is not None else 0.5 * TAG_POINTS.get((f.get("other_tag") or "").upper(), 0)
     if f["fill"] is not None and f["fill"] < FILL_OK:
         s += 3 * (1 - f["fill"])
     if f["rank"] == "SUPERHEAD":
@@ -260,6 +280,8 @@ def shortlist(lines, ctx, budget):
             reasons.append(f"{f['site']:g} in store, sells {f['s30']:g} a month")
         if f["buffer"] and f["holds"] < f["buffer"]:
             reasons.append(f"Below Titan's buffer ({f['holds']:g} of {f['buffer']:g})")
+        if TAG_POINTS.get((f.get("tag") or "").upper(), 0) > 0:
+            reasons.append(f"Titan: {f['tag']} here")
         picks[ln["i"]] = {"qty": qty, "reasons": reasons}
         spent += cost
         if is_new:
@@ -316,6 +338,8 @@ def flags(line, f, ctx):
     out = []
     if (f.get("status") or "").upper() == EOL:
         out.append("Titan: end of life (being discontinued)")
+    elif (f.get("tag") or "").upper() in SLOW_TAGS:
+        out.append(f"Titan rates it {f['tag'].lower()} here")
     if f["history"] == "idle":
         age = f" ({f['shelf_age']:g} days on the shelf)" if f.get("shelf_age") else ""
         out.append(f"In store and no sale at either store in 90 days{age}")
@@ -354,6 +378,7 @@ def compare(lines, picks, facts, ctx):
             "s30": f["s30"], "s90": f["s90"], "o90": f["o90"], "site": f["site"], "on_order": f["on_order"],
             "buffer": f["buffer"], "transit": f["transit"],
             "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "status": f["status"], "history": f["history"],
+            "tag": f["tag"], "other_tag": f["other_tag"],
             "total_here": f["total_here"], "total_other": f["total_other"],
             "last_here": f["last_here"], "last_other": f["last_other"], "age_at_sale": f["age_at_sale"],
             "shelf_kind": f["shelf_kind"], "shelf_days": f["shelf_days"], "shelf_days_in": f["shelf_days_in"],

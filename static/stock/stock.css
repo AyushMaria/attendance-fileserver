@@ -178,3 +178,8 @@
 .stk .orow2 .unk{color:var(--muted);font-size:12px}
 .stk .ohead span{line-height:1.25}
 .stk .orow2 .est{color:#3b4250}
+/* Titan's seller rating on order lines */
+.stk .tchip{display:inline-block;font-size:12px;font-weight:600;padding:0 8px;border-radius:999px;margin-top:3px}
+.stk .tchip.t-fast{background:#e5f4ea;color:#1d6b35}.stk .tchip.t-med{background:#eef1f5;color:#3b4250}
+.stk .tchip.t-slow{background:#fdf1d8;color:#8a5300}.stk .tchip.t-none{background:#f2f3f5;color:#5c6470}
+.stk .tchip.faint{font-weight:500;opacity:.85}
