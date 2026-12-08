@@ -97,7 +97,7 @@ function drawLines(){
   const C=(O.compare||[]).filter(c=>view==='diff'?(c.side!=='both'||c.qty_differs):c.side===view);
   const side={manager:'Manager only',app:'App only',both:'Both'};
   $('#lines').innerHTML=C.map(c=>{
-    const facts=[`Sold ${n(c.s90)} here / ${n(c.o90)} other store (90 days)`,c.site?`${n(c.site)} in store`:'',c.dg?`${esc(c.dg)}${c.fill!=null?' '+Math.round(c.fill*100)+'% full':''}`:'',c.rank?esc(c.rank.toLowerCase()):''].filter(Boolean).join(' · ');
+    const facts=[`Sold ${n(c.s90)} here / ${n(c.o90)} other store (90 days)`,c.site?`${n(c.site)} in store`:'',c.transit?`${n(c.transit)} on the way`:'',c.buffer!=null&&c.buffer!==undefined?`Titan buffer ${n(c.buffer)}`:(O.basis&&O.basis.has_alignment?'No Titan buffer':''),c.dg?`${esc(c.dg)}${c.fill!=null?' '+Math.round(c.fill*100)+'% full':''}`:'',c.rank?esc(c.rank.toLowerCase()):''].filter(Boolean).join(' · ');
     const qtys=`Manager ${n(c.manager)} · App ${n(c.app)}`;
     const ctl=O.can_decide?`<input type="checkbox" data-i="${c.i}" ${pick[c.i]?'checked':''} aria-label="Order ${esc(c.sku)}">`:'';
     const qin=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${pick[c.i]||c.manager||c.app||1}" aria-label="Quantity">`:'';

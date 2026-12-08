@@ -197,8 +197,9 @@ def create(user, conn, store_id, filename, data):
 
 
 # The version of the order checks. A pending order checked by an older version is checked again
-# when it is next opened (2: new and restocked designs are told apart from idle ones).
-CHECKS = 2
+# when it is next opened (2: new and restocked designs are told apart from idle ones;
+# 3: Titan's buffer for each design).
+CHECKS = 3
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):

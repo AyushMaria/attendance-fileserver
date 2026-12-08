@@ -3,7 +3,8 @@
 The manager uploads Titan's proposal with Approved Quantity filled for what they want. From the
 same proposal the app makes its own shortlist within the store's budget:
 
-  1. Leave out designs already in the store (unless they sell more than one a month), designs
+  1. Leave out designs already in the store (unless they sell more than one a month, or the store
+     is below Titan's buffer for them: in store + on the way + on order), designs
      already on order, and designs with no sale at either store in 90 days. New designs with no
      history may take a small share of the budget, but only Titan's top ranks (Superhead, Head)
      and only in display groups below 95% of Titan's norm.
@@ -70,10 +71,13 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
         idx = _sales_index((((reports.get(o) or {}).get("sales") or {}).get("rows")) or [])[0]
         if idx:
             others.append(idx)
-    shelf = {}
+    shelf, buffers = {}, {}
     for r in (((alignment or {}).get("stores") or {}).get(store_id) or {}).get("rows") or []:
+        k = keys(r.get("sku"))[0]
         if r.get("shelf_age") is not None:
-            shelf[keys(r.get("sku"))[0]] = r["shelf_age"]
+            shelf[k] = r["shelf_age"]
+        # Titan's buffer for this design at this store, and what Titan counts on the way
+        buffers[k] = {"buffer": _n(r.get("buffer")), "transit": _n(r.get("transit"))}
     stock_rows = ((rep.get("stock") or {}).get("rows")) or []
     stock = _stock_index(stock_rows)
     al = alignment or {}
@@ -92,7 +96,7 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
     return {"store": store_id, "here": here, "others": others, "stock": stock, "groups": groups,
             "skus": al.get("skus") or {}, "on_order": on_order or {}, "new_on_order": new_on_order or {}, "cfg": cfg,
             "code_name": code_name, "stock_by_name": stock_by_name, "sales90_by_name": sales90_by_name,
-            "shelf": shelf, "history_from": (here or {}).get("first"),
+            "shelf": shelf, "buffers": buffers, "history_from": (here or {}).get("first"),
             "has_sales": bool(here), "has_alignment": bool(groups)}
 
 
@@ -123,12 +127,17 @@ def describe(line, ctx):
     if s90 + o90 <= 0 and ctx["has_sales"]:
         history = "idle" if site > 0 else ("restock" if last_here or last_other else "new")
     shelf = next((ctx["shelf"][k] for k in keys(sku) if k in ctx["shelf"]), None)
+    b = next((ctx["buffers"][k] for k in keys(sku) if k in ctx["buffers"]), None)
+    on_order = _on_order(ctx["on_order"], sku)
+    # Against Titan's buffer: what the store holds now, what's on the way and what's already ordered.
+    holds = site + (b["transit"] if b else 0) + on_order
     return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site,
             "history": history, "total_here": total_here,
             "last_here": last_here.isoformat() if last_here else None,
             "last_other": last_other.isoformat() if last_other else None,
             "shelf_age": shelf if site > 0 else None,
-            "desc": (st or {}).get("desc") or "", "on_order": _on_order(ctx["on_order"], sku),
+            "buffer": b["buffer"] if b else None, "transit": b["transit"] if b else 0, "holds": holds,
+            "desc": (st or {}).get("desc") or "", "on_order": on_order,
             "dg": dg, "rank": rank, "status": status,
             "fill": g["fill"] if g else None, "norm": g["norm"] if g else None, "have": g["have"] if g else None}
 
@@ -137,6 +146,8 @@ def _score(f):
     s = 2 * f["s90"] + f["o90"]
     if f["history"] == "restock":
         s += 0.5 * f["total_here"]      # sold before it ran out
+    if f["buffer"] and f["holds"] < f["buffer"]:
+        s += 1                          # below Titan's buffer for this store
     if f["fill"] is not None and f["fill"] < FILL_OK:
         s += 3 * (1 - f["fill"])
     if f["rank"] == "SUPERHEAD":
@@ -160,7 +171,7 @@ def shortlist(lines, ctx, budget):
         f = facts[ln["i"]]
         if f["on_order"] > 0:
             continue
-        if f["site"] > 0 and f["s30"] <= 1:
+        if f["site"] > 0 and f["s30"] <= 1 and not (f["buffer"] and f["holds"] < f["buffer"]):
             continue
         if f["s90"] + f["o90"] > 0 or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]):
             cands.append(ln)
@@ -209,6 +220,8 @@ def shortlist(lines, ctx, budget):
             reasons.append(f"{f['dg']} display {_pct(f['fill'])} full")
         if f["site"]:
             reasons.append(f"{f['site']:g} in store, sells {f['s30']:g} a month")
+        if f["buffer"] and f["holds"] < f["buffer"]:
+            reasons.append(f"Below Titan's buffer ({f['holds']:g} of {f['buffer']:g})")
         picks[ln["i"]] = {"qty": qty, "reasons": reasons}
         spent += cost
         if is_new:
@@ -266,10 +279,14 @@ def flags(line, f, ctx):
     if f["history"] == "idle":
         age = f" ({f['shelf_age']:g} days on the shelf)" if f.get("shelf_age") else ""
         out.append(f"In store and no sale at either store in 90 days{age}")
-    if f["site"] > 0 and f["s30"] <= 1 and f["history"] != "idle":
+    if f["site"] > 0 and f["s30"] <= 1 and f["history"] != "idle" and not f["buffer"]:
         out.append(f"Already {f['site']:g} in store")
     if f["on_order"] > 0:
         out.append(f"Already on order ({f['on_order']:g})")
+    if f["buffer"] and f["holds"] >= f["buffer"] and f["s30"] <= 1:
+        parts = [f"{f['site']:g} in store" if f["site"] else "", f"{f['transit']:g} on the way" if f["transit"] else "",
+                 f"{f['on_order']:g} on order" if f["on_order"] else ""]
+        out.append(f"Already at Titan's buffer of {f['buffer']:g} ({', '.join(p for p in parts if p)})")
     if f["norm"] and f["have"] is not None and f["have"] >= f["norm"]:
         out.append(f"{f['dg']} display already full ({f['have']:g} of {f['norm']:g})")
     cov = brand_cover(line["brand"], ctx)
@@ -295,6 +312,7 @@ def compare(lines, picks, facts, ctx):
             "mrp": ln["mrp"], "cost": ln["cost"], "offered": ln["qty"], "manager": m, "app": a,
             "side": side, "qty_differs": bool(m and a and m != a),
             "s30": f["s30"], "s90": f["s90"], "o90": f["o90"], "site": f["site"], "on_order": f["on_order"],
+            "buffer": f["buffer"], "transit": f["transit"],
             "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "history": f["history"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
             "flags": flags(ln, f, ctx) if m else [],

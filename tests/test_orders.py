@@ -135,6 +135,20 @@ def test_no_recent_sale_idle_restock_or_new():
     assert set(picks) == {1} and "Restocking: last sold here 10 May 2026 (4 sold)" in picks[1]["reasons"]
 
 
+def test_titans_buffer_on_each_line():
+    """Titan's buffer for the store: a manager's line is flagged when the store already holds it (in
+    store + on the way + on order); a design below it is still picked though one is in store."""
+    L = lines_of(("B1", "TI", 1, 10000, 1), ("B2", "TI", 1, 10000, 0))
+    ctx = ctx_for(sales_here=sale("B1", 1) + sale("B2", 1), stock_rows=[stock("B1", 1), stock("B2", 1)])
+    ctx["buffers"] = {"B1": {"buffer": 2, "transit": 1}, "B2": {"buffer": 2, "transit": 0}}
+    picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
+    rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
+    assert rows["B1"]["buffer"] == 2 and rows["B1"]["transit"] == 1
+    assert rows["B1"]["flags"] == ["Already at Titan's buffer of 2 (1 in store, 1 on the way)"]
+    assert 0 not in picks                                   # B1 holds its buffer
+    assert "Below Titan's buffer (1 of 2)" in picks[1]["reasons"]   # B2: 1 in store, buffer 2
+
+
 # ---- the flow, through the site ------------------------------------------------------------
 
 def post_proposal(c, raw, store=None):
@@ -283,4 +297,4 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 2
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 3
