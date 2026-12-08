@@ -79,11 +79,21 @@ function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
   const rest=all.filter(x=>!shown.includes(x.replace(/^(⚠ |App: )/,'')));
-  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
+  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.status?`Titan status: ${c.status}`:'',c.last_other?`Last sold at ${(O.basis||{}).others||'the other store'} ${shortDay(c.last_other)}`:'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
   const items=rest.concat(extra);
   return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${esc(x)}</div>`).join('')}</details>`:'';
 }
 const defQty=c=>pick[c.i]||c.manager||c.app||1;
+const shortDay=s=>{if(!s)return '';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});};
+// Whole stored history, so a sale just outside the 90 days still shows.
+function hist(c){
+  const b=O.basis||{};
+  if(!b.has_sales||c.total_here===undefined)return '';
+  const since=b.history_from?` since ${new Date(b.history_from+'T00:00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})}`:'';
+  const here=c.last_here?`Last sold here ${shortDay(c.last_here)}`:'Never sold here';
+  const counts=`${n(c.total_here)} here${b.others?`, ${n(c.total_other)} at ${b.others}`:''}${since}`;
+  return `${here} · ${counts}`;
+}
 
 function drawCompare(){
   const T=O.totals, C=O.compare||[];
@@ -152,7 +162,8 @@ function line(c){
   const qty=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${defQty(c)}" aria-label="Quantity of ${esc(c.sku)}">`:`<span class="small">${c.manager?'M '+n(c.manager):''}${c.manager&&c.app?' · ':''}${c.app?'A '+n(c.app):''}</span>`;
   return `<div class="orow2">${ctl}
     <div class="ow"><div><b>${esc(c.sku)}</b> <span class="tag">${who}</span>${c.history==='new'?' <span class="hist">New</span>':c.history==='restock'?' <span class="hist">Restock</span>':''}</div>
-      <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div></div>
+      <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div>
+      ${hist(c)?`<div class="small ohist">${esc(hist(c))}</div>`:''}</div>
     <span class="r num">${n(c.s90)}</span><span class="r num">${n(c.o90)}</span>
     <span class="r num${c.site?'':' none'}">${c.site?n(c.site):'None'}</span>
     <span class="r num">${c.transit?n(c.transit):'0'}</span>

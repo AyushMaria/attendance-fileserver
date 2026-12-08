@@ -198,8 +198,8 @@ def create(user, conn, store_id, filename, data):
 
 # The version of the order checks. A pending order checked by an older version is checked again
 # when it is next opened (2: new and restocked designs are told apart from idle ones;
-# 3: Titan's buffer for each design).
-CHECKS = 3
+# 3: Titan's buffer for each design; 4: sales history on every line and Titan's end-of-life status).
+CHECKS = 4
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):
@@ -214,7 +214,8 @@ def _evaluate(conn, store_id, lines, cfg, budget):
     sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
     basis = {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,
              "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"],
-             "history_from": ctx["history_from"].isoformat() if ctx.get("history_from") else None}
+             "history_from": ctx["history_from"].isoformat() if ctx.get("history_from") else None,
+             "others": " + ".join(O.NAMES[o] for o in O.OTHERS.get(store_id, []))}
     return picks, rows, basis
 
 

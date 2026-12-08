@@ -297,4 +297,20 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 3
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 4
+
+
+def test_history_on_every_line_and_end_of_life():
+    """A sale just outside the 90 days still shows in the line's history, and a design Titan is
+    discontinuing (EOL) is flagged on the manager's line and left out of the app's pick unless proven."""
+    L = lines_of(("E1", "ED", 1, 10000, 1), ("E2", "ED", 1, 10000, 0))
+    ctx = ctx_for(sales_here=sale("E1", 1, day="2026-08-01") + sale("A1", 1),
+                  sales_other=sale("E1", 1, day="2026-11-10") + sale("E2", 2),
+                  skus={"E1": ["TI-EDGE", "TAIL", "EOL"], "E2": ["TI-EDGE", "TAIL", "EOL"]})
+    picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
+    rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
+    e1 = rows["E1"]
+    assert (e1["s90"], e1["o90"], e1["total_here"], e1["last_here"]) == (0, 1, 1, "2026-08-01")
+    assert e1["history"] == "" and e1["status"] == "EOL"
+    assert e1["flags"] == ["Titan: end of life (being discontinued)"]
+    assert "E2" not in rows                       # EOL and not a proven seller here: the app leaves it

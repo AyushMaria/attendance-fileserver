@@ -174,3 +174,4 @@
 .stk .obar .ok{color:var(--ok)}.stk .obar .bad{color:#a3251c;font-weight:600}
 .stk .obar .actions{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:640px){.stk .secboxes{grid-template-columns:repeat(2,minmax(0,1fr))}.stk .obar .actions button{flex:1 1 auto}}
+.stk .ohist{color:#3b4250;margin-top:1px}

@@ -39,6 +39,7 @@ DEFAULTS = {
     "two_pieces": 6,        # sold this many here in 90 days: suggest two pieces
 }
 FILL_OK = 0.95
+EOL = "EOL"           # Titan's status for a design being discontinued
 OTHERS = {"mall": ["nirala"], "nirala": ["mall"], "fastrack": ["mall", "nirala"]}
 NAMES = {"mall": "Titan Mall", "nirala": "Titan Nirala", "fastrack": "Fastrack"}
 
@@ -121,6 +122,7 @@ def describe(line, ctx):
     g = ctx["groups"].get(dg) if dg else None
     # The whole stored sales history, for a design with no sale in the last 90 days.
     total_here = max(_hist(ctx["here"], sku, "total") or 0, 0)
+    total_other = sum(max(_hist(idx, sku, "total") or 0, 0) for idx in ctx["others"])
     last_here = _hist(ctx["here"], sku, "last_sold")
     last_other = max((d for d in (_hist(idx, sku, "last_sold") for idx in ctx["others"]) if d), default=None)
     history = ""
@@ -132,7 +134,7 @@ def describe(line, ctx):
     # Against Titan's buffer: what the store holds now, what's on the way and what's already ordered.
     holds = site + (b["transit"] if b else 0) + on_order
     return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site,
-            "history": history, "total_here": total_here,
+            "history": history, "total_here": total_here, "total_other": total_other,
             "last_here": last_here.isoformat() if last_here else None,
             "last_other": last_other.isoformat() if last_other else None,
             "shelf_age": shelf if site > 0 else None,
@@ -171,6 +173,8 @@ def shortlist(lines, ctx, budget):
         f = facts[ln["i"]]
         if f["on_order"] > 0:
             continue
+        if (f.get("status") or "").upper() == EOL and f["s90"] < cfg["proven"]:
+            continue        # Titan is discontinuing it: only a proven seller here is worth reordering
         if f["site"] > 0 and f["s30"] <= 1 and not (f["buffer"] and f["holds"] < f["buffer"]):
             continue
         if f["s90"] + f["o90"] > 0 or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]):
@@ -214,6 +218,8 @@ def shortlist(lines, ctx, budget):
             reasons.append(f"{f['o90']:g} at {other_name}")
         if f["history"] == "restock":
             reasons.append(restock_note(f, other_name))
+        if (f.get("status") or "").upper() == EOL:
+            reasons.append("Titan: end of life, but a proven seller here")
         if is_new:
             reasons.append(f"New design, Titan rank {f['rank'].title()}")
         if f["fill"] is not None and f["fill"] < FILL_OK:
@@ -276,6 +282,8 @@ def flags(line, f, ctx):
     sale is flagged only when it is in the store now and still not selling: one that wasn't in the
     store couldn't sell, so it gets a note instead (see notes())."""
     out = []
+    if (f.get("status") or "").upper() == EOL:
+        out.append("Titan: end of life (being discontinued)")
     if f["history"] == "idle":
         age = f" ({f['shelf_age']:g} days on the shelf)" if f.get("shelf_age") else ""
         out.append(f"In store and no sale at either store in 90 days{age}")
@@ -313,7 +321,9 @@ def compare(lines, picks, facts, ctx):
             "side": side, "qty_differs": bool(m and a and m != a),
             "s30": f["s30"], "s90": f["s90"], "o90": f["o90"], "site": f["site"], "on_order": f["on_order"],
             "buffer": f["buffer"], "transit": f["transit"],
-            "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "history": f["history"],
+            "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "status": f["status"], "history": f["history"],
+            "total_here": f["total_here"], "total_other": f["total_other"],
+            "last_here": f["last_here"], "last_other": f["last_other"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
             "flags": flags(ln, f, ctx) if m else [],
             "notes": notes(ln, f, ctx),
