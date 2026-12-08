@@ -17,6 +17,7 @@ The flow:
 """
 
 import json
+from . import shelf
 from datetime import date, datetime, timedelta, timezone
 
 from . import orders as O
@@ -198,8 +199,9 @@ def create(user, conn, store_id, filename, data):
 
 # The version of the order checks. A pending order checked by an older version is checked again
 # when it is next opened (2: new and restocked designs are told apart from idle ones;
-# 3: Titan's buffer for each design; 4: sales history on every line and Titan's end-of-life status).
-CHECKS = 4
+# 3: Titan's buffer for each design; 4: sales history on every line and Titan's end-of-life status;
+# 5: shelf age at the last sale).
+CHECKS = 5
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):
@@ -208,7 +210,8 @@ def _evaluate(conn, store_id, lines, cfg, budget):
     alignment = svc.kv_get(conn, "alignment") or {}
     total, newer = on_order(conn, store_id, since=alignment.get("date"))
     reports = svc.read_all(conn)
-    ctx = O.context(store_id, reports, alignment, total, cfg, newer)
+    ctx = O.context(store_id, reports, alignment, total, cfg, newer,
+                    shelf_log=(shelf.ensure(conn, svc) or {}).get(store_id))
     picks, facts, _ = O.shortlist(lines, ctx, budget)
     rows = O.compare(lines, picks, facts, ctx)
     sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
@@ -454,6 +457,7 @@ def upload_alignment(user, conn, filename, data):
         return {"error": f"An older report than the one loaded ({prev['date']})."}, 400
     a.update({"uploaded_at": now_iso(), "by": user["display_name"], "filename": str(filename or "")[:120]})
     svc.kv_set(conn, "alignment", a)
+    shelf.add_alignment(conn, svc, a)
     return {"ok": True, "date": a["date"], "stores": {k: len(v["groups"]) for k, v in a["stores"].items()},
             "designs": len(a["skus"])}, 200
 

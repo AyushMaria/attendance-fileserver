@@ -27,6 +27,7 @@ A restocked design that sold `proven` or more here before is picked like a prove
 """
 
 from .alignment import TOP_RANKS, lookup
+from .shelf import age_at_sale
 from .compute import keys
 from .salesdata import BRANDS, _lookup, _n, _sales_index, _stock_index
 
@@ -61,7 +62,7 @@ def _sold(idx, sku, which):
     return max(best, 0.0)
 
 
-def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
+def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shelf_log=None):
     """Everything the shortlist needs about one store, built once per proposal.
     on_order: {sku key: pieces} on open orders; new_on_order: the part ordered after the alignment
     report was made (the report already counts older orders as on the way)."""
@@ -98,6 +99,7 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
             "skus": al.get("skus") or {}, "on_order": on_order or {}, "new_on_order": new_on_order or {}, "cfg": cfg,
             "code_name": code_name, "stock_by_name": stock_by_name, "sales90_by_name": sales90_by_name,
             "shelf": shelf, "buffers": buffers, "history_from": (here or {}).get("first"),
+            "shelf_log": shelf_log or {},
             "has_sales": bool(here), "has_alignment": bool(groups)}
 
 
@@ -136,6 +138,8 @@ def describe(line, ctx):
     return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site,
             "history": history, "total_here": total_here, "total_other": total_other,
             "last_here": last_here.isoformat() if last_here else None,
+            "age_at_sale": age_at_sale(next((ctx["shelf_log"][k] for k in keys(sku) if k in ctx["shelf_log"]), None),
+                                       last_here) if last_here else None,
             "last_other": last_other.isoformat() if last_other else None,
             "shelf_age": shelf if site > 0 else None,
             "buffer": b["buffer"] if b else None, "transit": b["transit"] if b else 0, "holds": holds,
@@ -323,7 +327,7 @@ def compare(lines, picks, facts, ctx):
             "buffer": f["buffer"], "transit": f["transit"],
             "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "status": f["status"], "history": f["history"],
             "total_here": f["total_here"], "total_other": f["total_other"],
-            "last_here": f["last_here"], "last_other": f["last_other"],
+            "last_here": f["last_here"], "last_other": f["last_other"], "age_at_sale": f["age_at_sale"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
             "flags": flags(ln, f, ctx) if m else [],
             "notes": notes(ln, f, ctx),
