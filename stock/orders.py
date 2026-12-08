@@ -16,6 +16,13 @@ same proposal the app makes its own shortlist within the store's budget:
 
 One-day bulk orders are left out of the sales counts. Every pick carries
 its reasons; every manager line the app would not have picked carries the flags that explain why.
+
+A design with no sale in 90 days is one of three things, and only the first is a warning:
+  idle     - in the store now and still not selling;
+  restock  - not in the store, but sold here or at the other store before (the stored sales history
+             reaches back further than 90 days): it may not have sold because it wasn't there;
+  new      - never sold at either store in the stored history, and not in the store.
+A restocked design that sold `proven` or more here before is picked like a proven seller.
 """
 
 from .alignment import TOP_RANKS, lookup
@@ -63,6 +70,10 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
         idx = _sales_index((((reports.get(o) or {}).get("sales") or {}).get("rows")) or [])[0]
         if idx:
             others.append(idx)
+    shelf = {}
+    for r in (((alignment or {}).get("stores") or {}).get(store_id) or {}).get("rows") or []:
+        if r.get("shelf_age") is not None:
+            shelf[keys(r.get("sku"))[0]] = r["shelf_age"]
     stock_rows = ((rep.get("stock") or {}).get("rows")) or []
     stock = _stock_index(stock_rows)
     al = alignment or {}
@@ -81,11 +92,17 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None):
     return {"store": store_id, "here": here, "others": others, "stock": stock, "groups": groups,
             "skus": al.get("skus") or {}, "on_order": on_order or {}, "new_on_order": new_on_order or {}, "cfg": cfg,
             "code_name": code_name, "stock_by_name": stock_by_name, "sales90_by_name": sales90_by_name,
+            "shelf": shelf, "history_from": (here or {}).get("first"),
             "has_sales": bool(here), "has_alignment": bool(groups)}
 
 
 def _on_order(on_order, sku):
     return max((on_order.get(k, 0) for k in keys(sku)), default=0)
+
+
+def _hist(idx, sku, field):
+    vals = [idx[field][k] for k in keys(sku) if idx and k in idx.get(field, {})]
+    return max(vals) if vals else None
 
 
 def describe(line, ctx):
@@ -94,10 +111,23 @@ def describe(line, ctx):
     s30, s90 = _sold(ctx["here"], sku, "s30"), _sold(ctx["here"], sku, "s90")
     o90 = sum(_sold(idx, sku, "s90") for idx in ctx["others"])
     st = _lookup(ctx["stock"], sku)
+    site = _n((st or {}).get("qty"))
     meta = lookup(ctx["skus"], sku) or ["", "", ""]
     dg, rank, status = meta
     g = ctx["groups"].get(dg) if dg else None
-    return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": _n((st or {}).get("qty")),
+    # The whole stored sales history, for a design with no sale in the last 90 days.
+    total_here = max(_hist(ctx["here"], sku, "total") or 0, 0)
+    last_here = _hist(ctx["here"], sku, "last_sold")
+    last_other = max((d for d in (_hist(idx, sku, "last_sold") for idx in ctx["others"]) if d), default=None)
+    history = ""
+    if s90 + o90 <= 0 and ctx["has_sales"]:
+        history = "idle" if site > 0 else ("restock" if last_here or last_other else "new")
+    shelf = next((ctx["shelf"][k] for k in keys(sku) if k in ctx["shelf"]), None)
+    return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site,
+            "history": history, "total_here": total_here,
+            "last_here": last_here.isoformat() if last_here else None,
+            "last_other": last_other.isoformat() if last_other else None,
+            "shelf_age": shelf if site > 0 else None,
             "desc": (st or {}).get("desc") or "", "on_order": _on_order(ctx["on_order"], sku),
             "dg": dg, "rank": rank, "status": status,
             "fill": g["fill"] if g else None, "norm": g["norm"] if g else None, "have": g["have"] if g else None}
@@ -105,6 +135,8 @@ def describe(line, ctx):
 
 def _score(f):
     s = 2 * f["s90"] + f["o90"]
+    if f["history"] == "restock":
+        s += 0.5 * f["total_here"]      # sold before it ran out
     if f["fill"] is not None and f["fill"] < FILL_OK:
         s += 3 * (1 - f["fill"])
     if f["rank"] == "SUPERHEAD":
@@ -130,7 +162,7 @@ def shortlist(lines, ctx, budget):
             continue
         if f["site"] > 0 and f["s30"] <= 1:
             continue
-        if f["s90"] + f["o90"] > 0:
+        if f["s90"] + f["o90"] > 0 or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]):
             cands.append(ln)
         elif f["rank"] in TOP_RANKS and f["fill"] is not None and f["fill"] < FILL_OK:
             fresh.append(ln)
@@ -154,7 +186,7 @@ def shortlist(lines, ctx, budget):
         f = facts[ln["i"]]
         qty = 2 if f["s90"] >= cfg["two_pieces"] else 1
         qty = min(qty, ln["qty"] or 1)
-        proven = f["s90"] >= cfg["proven"]
+        proven = f["s90"] >= cfg["proven"] or (f["history"] == "restock" and f["total_here"] >= cfg["proven"])
         if f["dg"] in room and not proven and room[f["dg"]] < 1:
             return
         cost = ln["cost"] * qty
@@ -169,6 +201,8 @@ def shortlist(lines, ctx, budget):
             reasons.append(f"Sold {f['s90']:g} here in 90 days")
         if f["o90"]:
             reasons.append(f"{f['o90']:g} at {other_name}")
+        if f["history"] == "restock":
+            reasons.append(restock_note(f, other_name))
         if is_new:
             reasons.append(f"New design, Titan rank {f['rank'].title()}")
         if f["fill"] is not None and f["fill"] < FILL_OK:
@@ -201,12 +235,38 @@ def brand_cover(code, ctx):
     return stock / (sold / 3)
 
 
+def _date(iso):
+    from datetime import date
+    d = date.fromisoformat(iso)
+    return f"{d.day} {d:%b %Y}"
+
+
+def restock_note(f, other_name):
+    if f["last_here"]:
+        sold = f" ({f['total_here']:g} sold)" if f["total_here"] else ""
+        return f"Restocking: last sold here {_date(f['last_here'])}{sold}"
+    return f"Restocking: not stocked here lately; last sold at {other_name} {_date(f['last_other'])}"
+
+
+def notes(line, f, ctx):
+    """Plain information about a line: new to the store, or back after a gap. Not a warning."""
+    if f["history"] == "restock":
+        return [restock_note(f, " + ".join(NAMES[o] for o in OTHERS.get(ctx["store"], [])))]
+    if f["history"] == "new":
+        since = f" (sales history from {_date(ctx['history_from'].isoformat())})" if ctx.get("history_from") else ""
+        return [f"New to this store: never sold at either store{since}, and not in stock"]
+    return []
+
+
 def flags(line, f, ctx):
-    """Why a manager's line looks doubtful. Empty when it is a sound pick."""
+    """Why a manager's line looks doubtful. Empty when it is a sound pick. A design with no recent
+    sale is flagged only when it is in the store now and still not selling: one that wasn't in the
+    store couldn't sell, so it gets a note instead (see notes())."""
     out = []
-    if ctx["has_sales"] and f["s90"] + f["o90"] == 0:
-        out.append("No sale at either store in 90 days")
-    if f["site"] > 0 and f["s30"] <= 1:
+    if f["history"] == "idle":
+        age = f" ({f['shelf_age']:g} days on the shelf)" if f.get("shelf_age") else ""
+        out.append(f"In store and no sale at either store in 90 days{age}")
+    if f["site"] > 0 and f["s30"] <= 1 and f["history"] != "idle":
         out.append(f"Already {f['site']:g} in store")
     if f["on_order"] > 0:
         out.append(f"Already on order ({f['on_order']:g})")
@@ -235,9 +295,10 @@ def compare(lines, picks, facts, ctx):
             "mrp": ln["mrp"], "cost": ln["cost"], "offered": ln["qty"], "manager": m, "app": a,
             "side": side, "qty_differs": bool(m and a and m != a),
             "s30": f["s30"], "s90": f["s90"], "o90": f["o90"], "site": f["site"], "on_order": f["on_order"],
-            "dg": f["dg"], "fill": f["fill"], "rank": f["rank"],
+            "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "history": f["history"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
             "flags": flags(ln, f, ctx) if m else [],
+            "notes": notes(ln, f, ctx),
         })
     order = {"manager": 0, "app": 1, "both": 2}
     rows.sort(key=lambda r: (order[r["side"]], -len(r["flags"]), -(r["s90"] + r["o90"])))

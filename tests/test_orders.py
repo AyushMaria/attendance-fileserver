@@ -107,9 +107,32 @@ def test_flags_on_the_managers_lines():
     picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
     rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
     assert rows["TH1"]["side"] == "manager"
-    assert rows["TH1"]["flags"] == ["No sale at either store in 90 days", "TOMMY display already full (61 of 60)",
+    # TH1 was never in the store, so no sales is not held against it: a note, not a flag
+    assert rows["TH1"]["flags"] == ["TOMMY display already full (61 of 60)",
                                     "TOMMY HILFIGER: 30 months of stock in store"]
+    assert rows["TH1"]["history"] == "new" and rows["TH1"]["notes"][0].startswith("New to this store")
     assert rows["A1"]["side"] == "both" and rows["A1"]["flags"] == []   # in store, but sells 3 a month
+
+
+def test_no_recent_sale_idle_restock_or_new():
+    """No sale in 90 days means different things: in store and not selling (a warning), sold before
+    but not in stock (restocking), or never sold here (new to the store)."""
+    old = sale("R1", 4, day="2026-05-10")                         # sold 4 here in May, then ran out
+    L = lines_of(("I1", "TI", 1, 10000, 1), ("R1", "TI", 1, 10000, 1), ("N1", "TI", 1, 10000, 1),
+                 ("O1", "TI", 1, 10000, 1))
+    ctx = ctx_for(sales_here=sale("A1", 2) + old, sales_other=sale("O1", 1, day="2026-06-01") + sale("Z9", 1),
+                  stock_rows=[stock("I1", 2)])
+    ctx["shelf"] = {"I1": 240}
+    picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
+    rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
+    assert rows["I1"]["history"] == "idle"
+    assert rows["I1"]["flags"] == ["In store and no sale at either store in 90 days (240 days on the shelf)"]
+    assert rows["R1"]["history"] == "restock" and rows["R1"]["flags"] == []
+    assert rows["R1"]["notes"] == ["Restocking: last sold here 10 May 2026 (4 sold)"]
+    assert rows["O1"]["notes"] == ["Restocking: not stocked here lately; last sold at Titan Nirala 1 Jun 2026"]
+    assert rows["N1"]["history"] == "new" and rows["N1"]["flags"] == []
+    # R1 sold well before it ran out, so the app picks it as a proven seller; N1 and O1 are not picked
+    assert set(picks) == {1} and "Restocking: last sold here 10 May 2026 (4 sold)" in picks[1]["reasons"]
 
 
 # ---- the flow, through the site ------------------------------------------------------------
@@ -241,3 +264,23 @@ def test_alignment_build_keeps_our_stores_and_a_design_map():
     assert a["stores"] == {"nirala": {"groups": [{"dg": "TI-GSMRT", "norm": 35, "merch": 26, "have": 21,
                                                   "fill": 0.6, "gap": 14}]}}
     assert a["skus"]["2656WM01"] == ["TI-LKARI", "HEAD", "EOL"] and a["skus"]["9999SL01"] == ["", "SUPERHEAD", ""]
+
+
+def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # noqa: F811
+    """Orders uploaded before the new and restock labels get them the next time they are opened."""
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    assert upload(mgr, "mall", "sales", sale("NU1805NM01", 4)).status_code == 200
+    oid = post_proposal(mgr, proposal([("NU1805NM01", "TI", 1, 9045, 0), ("TH1782756", "BR", 1, 15999, 1)])).get_json()["id"]
+    doc = json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])
+    for c in doc["compare"]:                       # as the old checks stored it
+        c.pop("notes", None)
+        c.pop("history", None)
+        if c["sku"] == "TH1782756":
+            c["flags"] = ["No sale at either store in 90 days"]
+    doc.pop("checks")
+    conn.execute("UPDATE stock_orders SET doc=? WHERE id=?", (json.dumps(doc), oid))
+    conn.commit()
+    d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
+    th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
+    assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 2

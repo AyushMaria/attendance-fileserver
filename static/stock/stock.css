@@ -132,3 +132,6 @@
 .stk .emptystate h2{margin-top:0}
 .stk .pills button.ended{opacity:.55}
 .stk #full{display:flex;flex-direction:column;gap:18px}
+/* order page: new and restocked designs are information, not warnings */
+.stk .fyi{color:#1e4f8a}
+.stk .hist{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:999px;background:#e6eef9;color:#1e4f8a;margin-right:2px}

@@ -176,14 +176,8 @@ def create(user, conn, store_id, filename, data):
         return {"error": "No Approved Quantity is filled in. Fill it for the watches you want, keep every other "
                          "line as it is, and upload again."}, 400
     cfg = get_settings(conn)
-    alignment = svc.kv_get(conn, "alignment") or {}
-    total, newer = on_order(conn, store_id, since=alignment.get("date"))
-    reports = svc.read_all(conn)
-    ctx = O.context(store_id, reports, alignment, total, cfg, newer)
     budget = cfg["budget"].get(store_id, 0)
-    picks, facts, _ = O.shortlist(q["lines"], ctx, budget)
-    rows = O.compare(q["lines"], picks, facts, ctx)
-    sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
+    picks, rows, basis = _evaluate(conn, store_id, q["lines"], cfg, budget)
     doc = {
         "filename": str(filename or "")[:120], "header": q["header"], "rows": q["rows"],
         "lines": [{k: ln[k] for k in ("i", "sku", "brand", "qty", "approved", "mrp", "cost")} for ln in q["lines"]],
@@ -192,9 +186,7 @@ def create(user, conn, store_id, filename, data):
         "totals": {"manager": O.totals(rows, "manager"), "app": O.totals(rows, "app"),
                    "offered": {"lines": len(q["lines"]), "pcs": sum(ln["qty"] for ln in q["lines"]),
                                "cost": round(sum(ln["qty"] * ln["cost"] for ln in q["lines"]), 2)}},
-        "basis": {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,
-                  "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"]},
-        "events": [],
+        "basis": basis, "checks": CHECKS, "events": [],
     }
     cur = conn.execute("INSERT INTO stock_orders (store, status, created_at, created_by, doc) VALUES (?,?,?,?,?)",
                        (store_id, "pending", now_iso(), user["id"], "{}"))
@@ -202,6 +194,38 @@ def create(user, conn, store_id, filename, data):
     _event(o, user, "Uploaded the proposal with their picks")
     _save(conn, o)
     return {"ok": True, "id": o["id"]}, 200
+
+
+# The version of the order checks. A pending order checked by an older version is checked again
+# when it is next opened (2: new and restocked designs are told apart from idle ones).
+CHECKS = 2
+
+
+def _evaluate(conn, store_id, lines, cfg, budget):
+    """The app's pick and the comparison for a proposal, from today's reports."""
+    svc = _svc()
+    alignment = svc.kv_get(conn, "alignment") or {}
+    total, newer = on_order(conn, store_id, since=alignment.get("date"))
+    reports = svc.read_all(conn)
+    ctx = O.context(store_id, reports, alignment, total, cfg, newer)
+    picks, facts, _ = O.shortlist(lines, ctx, budget)
+    rows = O.compare(lines, picks, facts, ctx)
+    sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
+    basis = {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,
+             "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"],
+             "history_from": ctx["history_from"].isoformat() if ctx.get("history_from") else None}
+    return picks, rows, basis
+
+
+def _recheck(conn, o):
+    """Brings a pending order's comparison up to the current checks. The manager's picks stay as sent."""
+    d = o["doc"]
+    if o["status"] != "pending" or d.get("checks") == CHECKS:
+        return
+    picks, rows, basis = _evaluate(conn, o["store"], d["lines"], get_settings(conn), d.get("budget") or 0)
+    d.update(app={str(i): p["qty"] for i, p in picks.items()}, compare=rows, basis=basis, checks=CHECKS)
+    d["totals"] = {**(d.get("totals") or {}), "manager": O.totals(rows, "manager"), "app": O.totals(rows, "app")}
+    _save(conn, o)
 
 
 # ---- listing and reading ----------------------------------------------------------------------
@@ -244,6 +268,7 @@ def detail(user, conn, oid):
     o = _load(conn, oid)
     if not _visible(user, conn, o):
         return {"error": "Order not found."}, 404
+    _recheck(conn, o)
     svc = _svc()
     cfg = get_settings(conn)
     d = o["doc"]

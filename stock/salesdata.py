@@ -34,9 +34,13 @@ def _sales_index(rows):
     brand_of = {}
     d30, d90 = last - timedelta(days=29), last - timedelta(days=89)
     s30, s90, mrp, names, days = {}, {}, {}, {}, {}
+    total, last_sold = {}, {}      # over the whole stored history, for new and restocked designs
     for d, r in dated:
         q = _n(r.get("qty"))
         k = keys(r.get("sku"))[0]
+        total[k] = total.get(k, 0) + q
+        if q > 0 and (k not in last_sold or d > last_sold[k]):
+            last_sold[k] = d
         if r.get("brand_code") and r.get("brand"):
             names[r["brand_code"]] = r["brand"]
         if _n(r.get("mrp")) > 0:
@@ -55,7 +59,8 @@ def _sales_index(rows):
         top = max(dk.values())
         if top >= BULK_PIECES and top * 2 >= s90.get(k, 0):
             bulk[k] = top
-    return {"s30": s30, "s90": s90, "brand": brand_of, "bulk": bulk}, last, mrp, names
+    return {"s30": s30, "s90": s90, "brand": brand_of, "bulk": bulk, "total": total, "last_sold": last_sold,
+            "first": min(d for d, _ in dated), "last": last}, last, mrp, names
 
 
 def _sold(idx, sku, which):

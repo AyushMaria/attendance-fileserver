@@ -59,9 +59,11 @@ function drawCompare(){
   const T=O.totals, C=O.compare||[];
   const cnt={diff:C.filter(c=>c.side!=='both'||c.qty_differs).length,manager:C.filter(c=>c.side==='manager').length,app:C.filter(c=>c.side==='app').length,both:C.filter(c=>c.side==='both').length};
   const flagged=C.filter(c=>c.flags.length).length;
+  const fresh=C.filter(c=>c.manager&&(c.history==='new'||c.history==='restock'));
+  const nNew=fresh.filter(c=>c.history==='new').length,nRe=fresh.length-nNew;
   const tile=(t,x,extra='')=>`<div class="card"><div class="muted small">${t}</div><div class="big">${inr(x.cost)}</div><div class="small">${x.lines} designs · ${n(x.pcs)} pcs · ${inr(x.mrp)} MRP${extra}</div></div>`;
-  let h=`<div class="cmp">${tile("Manager's order",T.manager,flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')}${tile("App's pick",T.app)}</div>
-    <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}.${(O.basis||{}).sales_through?` Sales up to ${day(O.basis.sales_through)}.`:''}${(O.basis||{}).alignment_date?` Display norms from ${day(O.basis.alignment_date)}.`:''}</p>`;
+  let h=`<div class="cmp">${tile("Manager's order",T.manager,(flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')+(fresh.length?`<div class="fyi">${[nNew?`${nNew} new to the store`:'',nRe?`${nRe} restocking after a gap`:''].filter(Boolean).join(', ')}: no recent sales, but not held against them</div>`:''))}${tile("App's pick",T.app)}</div>
+    <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}.${(O.basis||{}).sales_through?` Sales up to ${day(O.basis.sales_through)}${O.basis.history_from?`, history from ${day(O.basis.history_from)}`:''}.`:''}${(O.basis||{}).alignment_date?` Display norms from ${day(O.basis.alignment_date)}.`:''}</p>`;
   h+=`<div class="card"><div class="pills" id="views">${[['diff','Differences'],['manager','Manager only'],['app','App only'],['both','Both picked']].map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===view}">${l} <span class="tag">${cnt[k]}</span></button>`).join('')}</div>
     ${O.can_decide?'<p class="note">Tick the lines to order and set quantities, then approve your selection. It starts as the manager\'s order.</p>':''}
     <div id="lines"></div></div>`;
@@ -101,7 +103,7 @@ function drawLines(){
     const qin=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${pick[c.i]||c.manager||c.app||1}" aria-label="Quantity">`:'';
     return `<div class="lrow">${ctl||'<span></span>'}<div><b>${esc(c.sku)}</b> <span class="muted">${esc(c.brand_name)} · ${inr(c.mrp)} MRP</span> <span class="tag">${side[c.side]}</span>
       <div class="small">${facts}</div><div class="small muted">${qtys}${c.qty_differs?' · quantities differ':''}</div>
-      ${c.flags.map(f=>`<div class="small flag">⚠ ${esc(f)}</div>`).join('')}${c.side!=='manager'&&c.reasons.length?`<div class="small why2">App: ${esc(c.reasons.join(' · '))}</div>`:''}</div>${qin}</div>`;
+      ${c.flags.map(f=>`<div class="small flag">⚠ ${esc(f)}</div>`).join('')}${(c.notes||[]).filter(t=>c.side==='manager'||!c.reasons.includes(t)).map(t=>`<div class="small fyi"><span class="hist">${c.history==='new'?'New':'Restock'}</span> ${esc(t.replace(/^Restocking: /,'').replace(/^New to this store: /,''))}</div>`).join('')}${c.side!=='manager'&&c.reasons.length?`<div class="small why2">App: ${esc(c.reasons.join(' · '))}</div>`:''}</div>${qin}</div>`;
   }).join('')||'<p class="muted">Nothing here.</p>';
   document.querySelectorAll('#lines [data-i]').forEach(cb=>cb.onchange=()=>{const i=cb.dataset.i;const q=Number(document.querySelector(`[data-q="${i}"]`).value||1);if(cb.checked)pick[i]=q;else delete pick[i];selSum();});
   document.querySelectorAll('#lines [data-q]').forEach(inp=>inp.oninput=()=>{const i=inp.dataset.q;const cb=document.querySelector(`[data-i="${i}"]`);const q=Number(inp.value||0);if(q>0){pick[i]=q;cb.checked=true;}else{delete pick[i];cb.checked=false;}selSum();});
