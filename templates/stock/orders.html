@@ -18,6 +18,11 @@
 
   <div id="lists"></div>
 
+  <div class="card" id="resCard" hidden>
+    <h2>How past orders sold</h2>
+    <p class="note" style="margin:0 0 8px">Every piece an order brought in, from the day it showed up in the closing stock to its sale. Compare whose picks sell fastest.</p>
+    <div id="results"></div>
+  </div>
   <div class="card" id="arrCard" hidden>
     <h2>Arrived with no order on record</h2>
     <p class="note" style="margin:0 0 8px">These appeared in closing stock but weren't on any order in the app. Check each one, then mark it reviewed.</p>
@@ -87,6 +92,13 @@ function draw(){
     const lim=title==='Done'?L.slice(0,20):L;
     return `<div class="card"><h2>${title} <span class="tag">${L.length}</span></h2><div class="olist">${lim.map(row).join('')}</div></div>`;}).join('')
     ||'<div class="card"><p class="muted" style="margin:0">No orders yet.</p></div>';
+  const n=v=>(Math.round((v||0)*10)/10).toLocaleString('en-IN');
+  const RS=D.results||[], pct=x=>x==null?'':Math.round(x*100)+'%';
+  const label={both:'Both picked',manager:'Manager only',app:'App only',owner:'Added by owner'};
+  $('#resCard').hidden=!RS.length;
+  $('#results').innerHTML=RS.map(r=>`<h3 class="h3">${esc(r.store_name)}: ${n(r.all.sold)} of ${n(r.all.pcs)} pieces sold, ${pct(r.all.fast_share)} within ${D.sold_fast_days} days${r.all.median!=null?`, half within ${r.all.median} days`:''}</h3>
+    <div class="tablewrap"><table><thead><tr><th>Picked by</th><th class="n">Pieces</th><th class="n">Sold</th><th class="n">Within ${D.sold_fast_days} days</th><th class="n">Half sold within</th><th class="n">Unsold after ${D.sold_fast_days} days</th></tr></thead><tbody>
+    ${['both','manager','app','owner'].filter(w=>r[w]).map(w=>`<tr><td>${label[w]}</td><td class="n">${n(r[w].pcs)}</td><td class="n">${n(r[w].sold)}</td><td class="n">${pct(r[w].fast_share)}</td><td class="n">${r[w].median!=null?r[w].median+' days':''}</td><td class="n">${n(r[w].stale)}</td></tr>`).join('')}</tbody></table></div>`).join('');
   const A=D.arrivals||[];
   $('#arrCard').hidden=!A.length;
   $('#arrivals').innerHTML=A.map(a=>`<div class="orow"><div><b>${esc(a.sku)}</b> <span class="muted">${esc(a.brand)} · ${esc(a.store_name)}</span><div class="small">${a.qty} pc${a.qty==1?'':'s'} on ${day(a.date)}${a.hint?` · <span class="why2">${esc(a.hint)}</span>`:''}</div></div>${D.me.can_upload?`<div class="r"><button class="link" data-a="${esc(a.id)}">Mark reviewed</button></div>`:''}</div>`).join('');

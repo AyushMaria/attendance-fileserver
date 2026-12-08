@@ -223,6 +223,13 @@ CREATE TABLE IF NOT EXISTS stock_orders (
     doc        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_stock_orders ON stock_orders(store, status);
+-- what each store held on each closing stock report date: {design key: pieces} (stock/history.py)
+CREATE TABLE IF NOT EXISTS stock_snapshots (
+    store TEXT NOT NULL,
+    day   TEXT NOT NULL,
+    doc   TEXT NOT NULL,
+    PRIMARY KEY (store, day)
+);
 
 CREATE INDEX IF NOT EXISTS idx_punches_day ON punches(store, day, user_id);
 CREATE INDEX IF NOT EXISTS idx_leaves_emp  ON leaves(store, user_id, start_date);

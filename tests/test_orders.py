@@ -206,6 +206,12 @@ def test_upload_approve_send_and_track(world, as_user, conn):  # noqa: F811
     assert r.get_json()["status"] == "closed"
     d = mgr.get(f"/stock/api/orders/{oid}").get_json()["order"]
     assert {t["sku"]: t["status"] for t in d["tracking"]} == {"NU1805NM01": "received", "NU2656WM01": "not_supplied"}
+    # How it sold: the piece that arrived on 2 Dec sold the same day
+    res = d["results"]
+    assert [(ln["sku"], ln["arrived"], ln["sold_days"]) for ln in res["lines"]] == [("NU1805NM01", "2026-12-02", [0])]
+    assert res["summary"]["all"]["fast"] == 1
+    track = mgr.get("/stock/api/orders").get_json()["results"]
+    assert track[0]["store"] == "mall" and track[0]["all"]["sold"] == 1
 
 
 def test_received_by_hand_late_and_transfers(world, as_user, conn):  # noqa: F811
@@ -297,7 +303,7 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 5
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 6
 
 
 def test_history_on_every_line_and_end_of_life():

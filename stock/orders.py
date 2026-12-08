@@ -62,7 +62,7 @@ def _sold(idx, sku, which):
     return max(best, 0.0)
 
 
-def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shelf_log=None):
+def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shelf_log=None, speed=None):
     """Everything the shortlist needs about one store, built once per proposal.
     on_order: {sku key: pieces} on open orders; new_on_order: the part ordered after the alignment
     report was made (the report already counts older orders as on the way)."""
@@ -99,7 +99,7 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shel
             "skus": al.get("skus") or {}, "on_order": on_order or {}, "new_on_order": new_on_order or {}, "cfg": cfg,
             "code_name": code_name, "stock_by_name": stock_by_name, "sales90_by_name": sales90_by_name,
             "shelf": shelf, "buffers": buffers, "history_from": (here or {}).get("first"),
-            "shelf_log": shelf_log or {},
+            "shelf_log": shelf_log or {}, "speed": speed or {},
             "has_sales": bool(here), "has_alignment": bool(groups)}
 
 
@@ -110,6 +110,31 @@ def _on_order(on_order, sku):
 def _hist(idx, sku, field):
     vals = [idx[field][k] for k in keys(sku) if idx and k in idx.get(field, {})]
     return max(vals) if vals else None
+
+
+MEASURED_DAYS = 30   # days on the shelf in the stock history before its speed is trusted over the estimate
+
+
+def _shelf_avg(ctx, sku, total_here, buf):
+    """Average days a piece sits on our shelf before it sells.
+    measured: from the stock history (pieces x days on the shelf / pieces sold on those days);
+    est:      until there is enough history, days of sales history x pieces normally kept / pieces sold,
+              which counts days it was out of stock too, so it reads slower than the truth;
+    none:     on the shelf MEASURED_DAYS+ days with no sale;  never: never sold here."""
+    sp = next((ctx["speed"][k] for k in keys(sku) if k in ctx["speed"]), None)
+    if sp and sp["days_in"] >= MEASURED_DAYS:
+        if sp["sold"] > 0:
+            return {"shelf_kind": "measured", "shelf_days": round(sp["piece_days"] / sp["sold"]),
+                    "shelf_rate90": sp["sold"] / sp["days_in"] * 90, "shelf_days_in": sp["days_in"]}
+        return {"shelf_kind": "none", "shelf_days": None, "shelf_rate90": 0.0, "shelf_days_in": sp["days_in"]}
+    here = ctx["here"] or {}
+    if total_here > 0 and here.get("first") and here.get("last"):
+        span = (here["last"] - here["first"]).days + 1
+        held = max((buf or {}).get("buffer") or 0, 1)
+        return {"shelf_kind": "est", "shelf_days": round(span * held / total_here), "shelf_rate90": None,
+                "shelf_days_in": sp["days_in"] if sp else 0}
+    return {"shelf_kind": "never" if ctx["has_sales"] else "", "shelf_days": None, "shelf_rate90": None,
+            "shelf_days_in": sp["days_in"] if sp else 0}
 
 
 def describe(line, ctx):
@@ -135,7 +160,8 @@ def describe(line, ctx):
     on_order = _on_order(ctx["on_order"], sku)
     # Against Titan's buffer: what the store holds now, what's on the way and what's already ordered.
     holds = site + (b["transit"] if b else 0) + on_order
-    return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site,
+    shelf_avg = _shelf_avg(ctx, sku, total_here, b)
+    return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site, **shelf_avg,
             "history": history, "total_here": total_here, "total_other": total_other,
             "last_here": last_here.isoformat() if last_here else None,
             "age_at_sale": age_at_sale(next((ctx["shelf_log"][k] for k in keys(sku) if k in ctx["shelf_log"]), None),
@@ -149,7 +175,9 @@ def describe(line, ctx):
 
 
 def _score(f):
-    s = 2 * f["s90"] + f["o90"]
+    # Speed on the shelf once the stock history can measure it; units sold in 90 days until then.
+    here = f["shelf_rate90"] if f.get("shelf_kind") in ("measured", "none") else f["s90"]
+    s = 2 * here + f["o90"]
     if f["history"] == "restock":
         s += 0.5 * f["total_here"]      # sold before it ran out
     if f["buffer"] and f["holds"] < f["buffer"]:
@@ -328,6 +356,7 @@ def compare(lines, picks, facts, ctx):
             "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "status": f["status"], "history": f["history"],
             "total_here": f["total_here"], "total_other": f["total_other"],
             "last_here": f["last_here"], "last_other": f["last_other"], "age_at_sale": f["age_at_sale"],
+            "shelf_kind": f["shelf_kind"], "shelf_days": f["shelf_days"], "shelf_days_in": f["shelf_days_in"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
             "flags": flags(ln, f, ctx) if m else [],
             "notes": notes(ln, f, ctx),

@@ -79,11 +79,19 @@ function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
   const rest=all.filter(x=>!shown.includes(x.replace(/^(⚠ |App: )/,'')));
-  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.status?`Titan status: ${c.status}`:'',`${(O.basis||{}).others||'Other store'}: ${n(c.o90)} sold in 90 days${c.last_other?`, last on ${shortDay(c.last_other)}`:''}`,c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
+  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.status?`Titan status: ${c.status}`:'',c.age_at_sale!=null?`On the shelf ${n(c.age_at_sale)} days when it last sold here`:'',c.shelf_kind==='est'?'Avg days on shelf is an estimate until the stock history has 30 days of it on the shelf':'',`${(O.basis||{}).others||'Other store'}: ${n(c.o90)} sold in 90 days${c.last_other?`, last on ${shortDay(c.last_other)}`:''}`,c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
   const items=rest.concat(extra);
   return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${esc(x)}</div>`).join('')}</details>`:'';
 }
 const defQty=c=>pick[c.i]||c.manager||c.app||1;
+function shelfCell(c){
+  const k=c.shelf_kind;
+  if(k==='measured')return `<span class="r num">${n(c.shelf_days)} days</span>`;
+  if(k==='est')return `<span class="r num est" title="Estimate from sales over the whole history, out-of-stock days included">≈${n(c.shelf_days)} days</span>`;
+  if(k==='none')return `<span class="r small none">None sold in ${n(c.shelf_days_in)} days</span>`;
+  if(k==='never')return `<span class="r small unk">Never sold here</span>`;
+  return '<span class="r"></span>';
+}
 const shortDay=s=>{if(!s)return '';const d=new Date(s+'T00:00:00');return d.toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'});};
 // Whole stored history, so a sale just outside the 90 days still shows.
 function hist(c){
@@ -105,13 +113,13 @@ function drawCompare(){
   let h=`<div class="cmp">${tile("Manager's order",T.manager,(flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')+(fresh.length?`<div class="fyi">${[nNew?`${nNew} new to the store`:'',nRe?`${nRe} restocking after a gap`:''].filter(Boolean).join(', ')}: no recent sales, but not held against them</div>`:''))}${tile("App's pick",T.app)}</div>
     <div class="secboxes">${groups.map(g=>`<a href="#sec-${g.id}" class="secbox s-${g.id}"><span class="muted small">${g.short}</span><b>${g.rows.length}</b><span class="muted small">${g.hint}</span></a>`).join('')}</div>`;
   h+=`<div class="card otable-card"><div class="otable">
-    <div class="ohead"><span></span><span>Watch</span><span class="r">Sold here</span><span class="r" title="How long the piece had been on the shelf when it last sold here">Age at last sale</span><span class="r">In store</span><span class="r">On the way</span><span class="r">Titan buffer</span><span class="r">Display</span><span>Verdict</span><span class="r">Qty</span></div>
+    <div class="ohead"><span></span><span>Watch</span><span class="r">Sold here</span><span class="r" title="How long a piece sits on our shelf, on average, before it sells here">Avg days on shelf</span><span class="r">In store</span><span class="r">On the way</span><span class="r">Titan buffer</span><span class="r">Display</span><span>Verdict</span><span class="r">Qty</span></div>
     ${groups.map(g=>`<section id="sec-${g.id}" class="osec s-${g.id}">
       <div class="osech"><span class="dot"></span><h2>${g.title} <span class="muted">(${g.rows.length})</span></h2><span class="muted small grow">${g.note}</span>
       ${O.can_decide&&g.rows.length?`<button class="sec small-btn" data-all="${g.id}" type="button">Tick all</button><button class="sec small-btn" data-none="${g.id}" type="button">Untick all</button>`:''}</div>
       ${g.rows.map(line).join('')||'<div class="oempty muted small">None</div>'}</section>`).join('')}
   </div></div>
-  <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}. Sold here is the last 90 days${(O.basis||{}).sales_through?`, up to ${day(O.basis.sales_through)}${O.basis.history_from?` (history from ${day(O.basis.history_from)})`:''}`:''}. Age at last sale is how long the piece had been on the shelf when it last sold here, from Titan's weekly shelf ages ("Not known" when no report saw it on the shelf). In store is the latest closing stock; on the way, buffer and display${(O.basis||{}).alignment_date?` are from Titan's alignment report of ${day(O.basis.alignment_date)}`:' come from Titan\'s alignment report'}. Display is the watch's display group against Titan's norm.</p>`;
+  <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}. Sold here is the last 90 days${(O.basis||{}).sales_through?`, up to ${day(O.basis.sales_through)}${O.basis.history_from?` (history from ${day(O.basis.history_from)})`:''}`:''}. Avg days on shelf is how long a piece sits here before it sells: measured from the daily closing stock once a watch has 30 days on the shelf in the stock history, until then an estimate (≈) from the whole sales history, which counts out-of-stock days and so reads slower than the truth. In store is the latest closing stock; on the way, buffer and display${(O.basis||{}).alignment_date?` are from Titan's alignment report of ${day(O.basis.alignment_date)}`:' come from Titan\'s alignment report'}. Display is the watch's display group against Titan's norm.</p>`;
   if(O.can_decide){
     h+=`<div class="card"><div class="field" style="margin:0"><label for="note">Note for the manager (needed to send back)</label><textarea id="note"></textarea></div></div>
       <div class="obar"><div class="obar-in">
@@ -164,7 +172,7 @@ function line(c){
     <div class="ow"><div><b>${esc(c.sku)}</b> <span class="tag">${who}</span>${c.history==='new'?' <span class="hist">New</span>':c.history==='restock'?' <span class="hist">Restock</span>':''}</div>
       <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div>
       ${hist(c)?`<div class="small ohist">${esc(hist(c))}</div>`:''}</div>
-    <span class="r num">${n(c.s90)}</span><span class="r num${c.age_at_sale==null?' unk':''}">${c.age_at_sale!=null?`${n(c.age_at_sale)} days`:(c.last_here?'Not known':'Never sold')}</span>
+    <span class="r num">${n(c.s90)}</span>${shelfCell(c)}
     <span class="r num${c.site?'':' none'}">${c.site?n(c.site):'None'}</span>
     <span class="r num">${c.transit?n(c.transit):'0'}</span>
     <span class="r num">${buf}</span>
@@ -173,6 +181,18 @@ function line(c){
     <span class="r">${qty}</span></div>`;
 }
 
+function resultsCard(R){
+  if(!R)return '';
+  const S=R.summary, a=S.all, pct=x=>x==null?'':Math.round(x*100)+'%';
+  const label={both:'Both picked',manager:'Manager only',app:'App only',owner:'Added by owner'};
+  const rowsBy=['both','manager','app','owner'].filter(w=>S[w]).map(w=>`<tr><td>${label[w]}</td><td class="n">${n(S[w].pcs)}</td><td class="n">${n(S[w].sold)}</td><td class="n">${pct(S[w].fast_share)}</td><td class="n">${S[w].median!=null?S[w].median+' days':''}</td></tr>`).join('');
+  const lines=R.lines.map(l=>`<tr><td>${esc(l.sku)}</td><td>${label[l.who]}</td><td class="n">${n(l.pcs)}</td><td>${l.sold_days.length?l.sold_days.map(x=>x+' days').join(', '):'<span class="muted">not yet</span>'}</td><td>${l.waiting_days.length?l.waiting_days.map(x=>x+' days').join(', '):''}</td></tr>`).join('');
+  return `<div class="card"><h2>How it sold</h2>
+    <p style="margin:0 0 8px"><b>${n(a.sold)} of ${n(a.pcs)}</b> pieces sold · <b>${pct(a.fast_share)}</b> within 60 days${a.median!=null?` · half sold within <b>${a.median} days</b>`:''}${a.stale?` · <span class="flag">${n(a.stale)} unsold after 60 days</span>`:''}</p>
+    <div class="tablewrap"><table><thead><tr><th>Picked by</th><th class="n">Pieces</th><th class="n">Sold</th><th class="n">Within 60 days</th><th class="n">Half sold within</th></tr></thead><tbody>${rowsBy}</tbody></table></div>
+    <details style="margin-top:8px"><summary>Each watch</summary><div class="tablewrap"><table><thead><tr><th>Watch</th><th>Picked by</th><th class="n">Pieces</th><th>Days to sell</th><th>Unsold, days on shelf</th></tr></thead><tbody>${lines}</tbody></table></div></details>
+    <p class="note">From the day each piece showed up in the closing stock to its sale, up to ${day(R.through)}. Pieces already in the store are taken to sell first.</p></div>`;
+}
 function drawTracking(){
   const F=O.final_totals||{}, L=O.tracking||[];
   let h=`<div class="card"><div class="muted small">Approved by ${esc((O.decision||{}).by)} ${when((O.decision||{}).at)}</div><div class="big">${inr(F.cost)}</div><div class="small">${F.lines} designs · ${n(F.pcs)} pcs · ${inr(F.mrp)} MRP${O.status!=='approved'?` · ${n(O.received_pcs)} of ${n(O.pcs)} pcs in`:''}</div></div>`;
@@ -190,6 +210,7 @@ function drawTracking(){
       <p class="note"><a class="link" href="${FILE}">Download the approved proposal again</a></p></div>`;
   }
   if(O.can_cancel)h+=`<p><button class="link" id="cancel">Cancel this order</button></p>`;
+  h+=resultsCard(O.results);
   $('#main').innerHTML=h;
   if($('#sent'))$('#sent').onclick=e=>act({action:'sent'},e.target);
   if($('#saveRecv'))$('#saveRecv').onclick=e=>{const lines={};document.querySelectorAll('[data-r]').forEach(x=>lines[x.dataset.r]=Number(x.value||0));act({action:'receive',lines},e.target);};
