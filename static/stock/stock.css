@@ -135,3 +135,42 @@
 /* order page: new and restocked designs are information, not warnings */
 .stk .fyi{color:#1e4f8a}
 .stk .hist{display:inline-block;font-size:11px;font-weight:600;padding:0 6px;border-radius:999px;background:#e6eef9;color:#1e4f8a;margin-right:2px}
+/* order page: sections, fixed columns, verdicts and the summary bar */
+.stk .secboxes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stk .secbox{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;text-decoration:none;color:inherit}
+.stk .secbox b{font-size:22px;font-variant-numeric:tabular-nums}
+.stk .s-flag{--sec:#a3251c;--band:#fff7f6}.stk .s-ok{--sec:#1e3a5f;--band:#f6f8fb}.stk .s-app{--sec:#1d6b35;--band:#f5faf6}.stk .s-both{--sec:#5c6470;--band:#f8f9fa}
+.stk .secbox b{color:var(--sec)}
+.stk .otable-card{padding:0;overflow-x:auto}
+.stk .otable{min-width:1000px}
+.stk .ohead,.stk .orow2{display:grid;grid-template-columns:36px minmax(0,2.2fr) repeat(6,70px) minmax(0,2fr) 70px;gap:0 10px;align-items:center;padding:9px 16px}
+.stk .ohead{font-size:12px;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line)}
+.stk .ohead .r,.stk .orow2 .r{text-align:right}
+.stk .orow2{border-top:1px solid #eef0f4;font-size:14px;align-items:start}
+.stk .orow2>*{padding-top:2px}
+.stk .orow2:hover{background:#f9fafc}
+.stk .orow2 input[type=checkbox]{width:20px;height:20px;accent-color:var(--navy)}
+.stk .orow2 input[type=number]{width:64px;padding:6px 8px;text-align:right}
+.stk .orow2 .none{color:#8a5300;font-weight:600}
+.stk .orow2 .full{color:#a3251c;font-weight:600}
+.stk .num{font-variant-numeric:tabular-nums}
+.stk .ov{display:flex;flex-direction:column;gap:3px;min-width:0}
+.stk .verdict{align-self:flex-start;font-size:12px;font-weight:600;padding:1px 9px;border-radius:999px}
+.stk .v-good{background:#e5f4ea;color:#1d6b35}.stk .v-check{background:#fdf1d8;color:#8a5300}.stk .v-skip{background:#fde4e1;color:#a3251c}
+.stk details.lmore summary{font-size:12px;color:var(--muted)}
+.stk details.lmore div{font-size:12px;color:#3b4250;margin-top:2px}
+.stk .osech{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;background:var(--band);border-top:1px solid var(--line)}
+.stk .osech h2{margin:0;font-size:15px}
+.stk .osech .dot{width:10px;height:10px;border-radius:50%;background:var(--sec)}
+.stk .osech .grow{flex:1;min-width:180px}
+.stk .small-btn{font-size:13px!important;padding:4px 10px!important}
+.stk .oempty{padding:10px 16px 12px 62px}
+.stk .obar{position:sticky;bottom:0;z-index:20;background:#fff;border:1px solid #d5dae2;border-radius:12px 12px 0 0;box-shadow:0 -6px 18px rgba(15,23,42,.08);margin:0 -4px}
+.stk .obar-in{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 16px}
+.stk .obar-sum{flex:1 1 320px;display:flex;flex-direction:column;gap:5px;min-width:0;font-size:15px}
+.stk .obar-track{height:6px;border-radius:3px;background:#e9edf2;overflow:hidden}
+.stk .obar-track div{height:6px;background:var(--navy)}
+.stk .obar-track div.over{background:#a3251c}
+.stk .obar .ok{color:var(--ok)}.stk .obar .bad{color:#a3251c;font-weight:600}
+.stk .obar .actions{display:flex;gap:8px;flex-wrap:wrap}
+@media (max-width:640px){.stk .secboxes{grid-template-columns:repeat(2,minmax(0,1fr))}.stk .obar .actions button{flex:1 1 auto}}

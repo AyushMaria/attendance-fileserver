@@ -22,7 +22,7 @@ const day=s=>s?new Date(String(s).slice(0,10)+'T00:00:00').toLocaleDateString('e
 const when=s=>s?new Date(s).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'';
 const LINE={waiting:'Waiting',part:'Part received',received:'Received',not_supplied:'Not supplied'};
 const STATUS={pending:'Waiting for approval',returned:'Sent back',approved:'Approved',in_transit:'On the way',received:'Received',closed:'Closed',cancelled:'Cancelled'};
-let O=null, view='diff', pick={};
+let O=null, pick={};
 
 async function load(){
   const r=await api(API); const b=await r.json();
@@ -55,58 +55,111 @@ function draw(){
   $('#events').innerHTML=(O.events||[]).slice().reverse().map(e=>`<div class="orow"><div>${esc(e.what)}${e.note?`<div class="muted small">“${esc(e.note)}”</div>`:''}</div><div class="r muted small">${esc(e.by)}<br>${when(e.at)}</div></div>`).join('');
 }
 
+// The order, grouped by what the owner has to decide, one line per design in fixed columns.
+const HARD=/^(In store and no sale|Already on order|Already at Titan|Already \d)/;
+const SECTIONS=[
+  ['flag','The app questions these','App questions',"The manager picked these; check the reason before keeping them",'Where to look first'],
+  ['ok',"Manager's picks, no concerns",'No concerns','New and restocked watches are here: no recent sales is not held against them','Lines'],
+  ['app','App suggests adding','App adds',"Not in the manager's order; tick to add",'Lines'],
+  ['both','Both agree','Both agree','The manager and the app picked these','Already agreed']];
+const VERDICT={good:['Good pick','v-good'],check:['Check','v-check'],skip:['Skip','v-skip']};
+const sectionOf=c=>c.flags.length?'flag':(c.side==='manager'?'ok':c.side);
+function verdict(c){
+  if(c.flags.some(f=>HARD.test(f)))return 'skip';
+  return c.flags.length?'check':'good';
+}
+const plain=t=>t.replace(/^Restocking: /,'Restocking: ').replace(/^New to this store: never sold at either store/,'New to this store');
+function why(c){
+  if(c.flags.length)return c.flags[0];
+  const r=(c.notes||[]).map(plain).concat(c.reasons.filter(x=>!(c.notes||[]).includes(x)));
+  if(r.length)return r.slice(0,2).join(' · ');
+  return c.s90?`Sold ${n(c.s90)} here in 90 days`:"Manager's pick";
+}
+function more(c){
+  const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
+  const shown=why(c);
+  const rest=all.filter(x=>!shown.includes(x.replace(/^(⚠ |App: )/,'')));
+  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
+  const items=rest.concat(extra);
+  return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${esc(x)}</div>`).join('')}</details>`:'';
+}
+const defQty=c=>pick[c.i]||c.manager||c.app||1;
+
 function drawCompare(){
   const T=O.totals, C=O.compare||[];
-  const cnt={diff:C.filter(c=>c.side!=='both'||c.qty_differs).length,manager:C.filter(c=>c.side==='manager').length,app:C.filter(c=>c.side==='app').length,both:C.filter(c=>c.side==='both').length};
   const flagged=C.filter(c=>c.flags.length).length;
   const fresh=C.filter(c=>c.manager&&(c.history==='new'||c.history==='restock'));
   const nNew=fresh.filter(c=>c.history==='new').length,nRe=fresh.length-nNew;
   const tile=(t,x,extra='')=>`<div class="card"><div class="muted small">${t}</div><div class="big">${inr(x.cost)}</div><div class="small">${x.lines} designs · ${n(x.pcs)} pcs · ${inr(x.mrp)} MRP${extra}</div></div>`;
+  const groups=SECTIONS.map(([id,title,short,note,hint])=>({id,title,short,note,hint,rows:C.filter(c=>sectionOf(c)===id)}));
   let h=`<div class="cmp">${tile("Manager's order",T.manager,(flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')+(fresh.length?`<div class="fyi">${[nNew?`${nNew} new to the store`:'',nRe?`${nRe} restocking after a gap`:''].filter(Boolean).join(', ')}: no recent sales, but not held against them</div>`:''))}${tile("App's pick",T.app)}</div>
-    <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}.${(O.basis||{}).sales_through?` Sales up to ${day(O.basis.sales_through)}${O.basis.history_from?`, history from ${day(O.basis.history_from)}`:''}.`:''}${(O.basis||{}).alignment_date?` Display norms from ${day(O.basis.alignment_date)}.`:''}</p>`;
-  h+=`<div class="card"><div class="pills" id="views">${[['diff','Differences'],['manager','Manager only'],['app','App only'],['both','Both picked']].map(([k,l])=>`<button data-v="${k}" aria-pressed="${k===view}">${l} <span class="tag">${cnt[k]}</span></button>`).join('')}</div>
-    ${O.can_decide?'<p class="note">Tick the lines to order and set quantities, then approve your selection. It starts as the manager\'s order.</p>':''}
-    <div id="lines"></div></div>`;
+    <div class="secboxes">${groups.map(g=>`<a href="#sec-${g.id}" class="secbox s-${g.id}"><span class="muted small">${g.short}</span><b>${g.rows.length}</b><span class="muted small">${g.hint}</span></a>`).join('')}</div>`;
+  h+=`<div class="card otable-card"><div class="otable">
+    <div class="ohead"><span></span><span>Watch</span><span class="r">Sold here</span><span class="r">Other store</span><span class="r">In store</span><span class="r">On the way</span><span class="r">Titan buffer</span><span class="r">Display</span><span>Verdict</span><span class="r">Qty</span></div>
+    ${groups.map(g=>`<section id="sec-${g.id}" class="osec s-${g.id}">
+      <div class="osech"><span class="dot"></span><h2>${g.title} <span class="muted">(${g.rows.length})</span></h2><span class="muted small grow">${g.note}</span>
+      ${O.can_decide&&g.rows.length?`<button class="sec small-btn" data-all="${g.id}" type="button">Tick all</button><button class="sec small-btn" data-none="${g.id}" type="button">Untick all</button>`:''}</div>
+      ${g.rows.map(line).join('')||'<div class="oempty muted small">None</div>'}</section>`).join('')}
+  </div></div>
+  <p class="note">Budget ₹${Math.round(O.budget||0).toLocaleString('en-IN')} per order at Titan's billed price. Titan offered ${T.offered.lines} designs worth ${inr(T.offered.cost)}. Sold here and other store are the last 90 days${(O.basis||{}).sales_through?`, up to ${day(O.basis.sales_through)}${O.basis.history_from?` (history from ${day(O.basis.history_from)})`:''}`:''}. In store is the latest closing stock; on the way, buffer and display${(O.basis||{}).alignment_date?` are from Titan's alignment report of ${day(O.basis.alignment_date)}`:' come from Titan\'s alignment report'}. Display is the watch's display group against Titan's norm.</p>`;
   if(O.can_decide){
-    h+=`<div class="card"><h2>Decide</h2>
-      <div class="field"><label for="note">Note (shown to the manager; needed to send back)</label><textarea id="note"></textarea></div>
-      <div class="actions"><button class="primary" id="apSel">Approve my selection (<span id="selSum"></span>)</button>
-      <button class="sec" id="apMgr">Approve manager's</button><button class="sec" id="apApp">Approve app's</button><button class="sec" id="back">Send back</button></div></div>`;
+    h+=`<div class="card"><div class="field" style="margin:0"><label for="note">Note for the manager (needed to send back)</label><textarea id="note"></textarea></div></div>
+      <div class="obar"><div class="obar-in">
+        <div class="obar-sum"><div><b id="barSum"></b> <span class="muted">of ₹${Math.round(O.budget||0).toLocaleString('en-IN')} budget</span> <b id="barLeft"></b></div>
+          <div class="obar-track"><div id="barFill"></div></div><div id="barFlag" class="small"></div></div>
+        <div class="actions"><button class="primary" id="apSel">Approve my selection</button><button class="sec" id="apMgr">Approve manager's</button><button class="sec" id="apApp">Approve app's</button><button class="sec" id="back">Send back</button></div>
+      </div></div>`;
   }
   if(O.can_cancel)h+=`<p><button class="link" id="cancel">Cancel this order</button></p>`;
   $('#main').innerHTML=h;
-  document.querySelectorAll('#views button').forEach(b=>b.onclick=()=>{view=b.dataset.v;drawCompare();});
-  drawLines();
   if(O.can_decide){
+    const byI={}; C.forEach(c=>byI[c.i]=c);
+    const setRow=(i,on)=>{const q=Number(document.querySelector(`[data-q="${i}"]`).value||0)||defQty(byI[i]);if(on){pick[i]=q;}else delete pick[i];
+      document.querySelector(`[data-i="${i}"]`).checked=on;};
+    document.querySelectorAll('[data-i]').forEach(cb=>cb.onchange=()=>{setRow(cb.dataset.i,cb.checked);selSum();});
+    document.querySelectorAll('[data-q]').forEach(inp=>inp.oninput=()=>{const i=inp.dataset.q;const q=Number(inp.value||0);const cb=document.querySelector(`[data-i="${i}"]`);if(q>0){pick[i]=q;cb.checked=true;}else{delete pick[i];cb.checked=false;}selSum();});
+    document.querySelectorAll('[data-all]').forEach(b=>b.onclick=()=>{groups.find(g=>g.id===b.dataset.all).rows.forEach(c=>setRow(c.i,true));selSum();});
+    document.querySelectorAll('[data-none]').forEach(b=>b.onclick=()=>{groups.find(g=>g.id===b.dataset.none).rows.forEach(c=>setRow(c.i,false));selSum();});
     const note=()=>$('#note').value.trim();
     $('#apSel').onclick=e=>act({action:'approve',mode:'custom',lines:pick,note:note()},e.target);
     $('#apMgr').onclick=e=>act({action:'approve',mode:'manager',note:note()},e.target);
     $('#apApp').onclick=e=>act({action:'approve',mode:'app',note:note()},e.target);
-    $('#back').onclick=e=>{if(!note()){alert('Add a note saying what to change.');return;}act({action:'return',note:note()},e.target);};
+    $('#back').onclick=e=>{if(!note()){alert('Add a note saying what to change.');$('#note').focus();return;}act({action:'return',note:note()},e.target);};
     selSum();
   }
   if($('#cancel'))$('#cancel').onclick=e=>{if(confirm('Cancel this order?'))act({action:'cancel'},e.target);};
 }
 function selSum(){
-  if(!$('#selSum'))return;
+  if(!$('#barSum'))return;
   const byI={}; O.compare.forEach(c=>byI[c.i]=c);
-  let pcs=0,cost=0; for(const [i,q] of Object.entries(pick)){if(!q||!byI[i])continue;pcs+=q;cost+=q*byI[i].cost;}
-  $('#selSum').textContent=`${n(pcs)} pcs · ${inr(cost)}`;
+  let pcs=0,cost=0,flag=0; for(const [i,q] of Object.entries(pick)){if(!q||!byI[i])continue;pcs+=q;cost+=q*byI[i].cost;if(byI[i].flags.length)flag++;}
+  const budget=O.budget||0,left=budget-cost;
+  $('#barSum').textContent=`${n(pcs)} pcs · ₹${Math.round(cost).toLocaleString('en-IN')}`;
+  $('#barLeft').textContent=budget?(left>=0?`· ₹${Math.round(left).toLocaleString('en-IN')} left`:`· ₹${Math.round(-left).toLocaleString('en-IN')} over budget`):'';
+  $('#barLeft').className=left>=0?'ok':'bad';
+  $('#barFill').style.width=(budget?Math.min(100,Math.round(cost/budget*100)):0)+'%';
+  $('#barFill').className=left>=0?'':'over';
+  $('#barFlag').textContent=flag?`${flag} flagged line${flag>1?'s':''} still ticked`:'No flagged lines ticked';
+  $('#barFlag').className='small '+(flag?'bad':'ok');
+  $('#apSel').textContent=`Approve my selection (${n(pcs)} pcs)`;
 }
-function drawLines(){
-  const C=(O.compare||[]).filter(c=>view==='diff'?(c.side!=='both'||c.qty_differs):c.side===view);
-  const side={manager:'Manager only',app:'App only',both:'Both'};
-  $('#lines').innerHTML=C.map(c=>{
-    const facts=[`Sold ${n(c.s90)} here / ${n(c.o90)} other store (90 days)`,c.site?`${n(c.site)} in store`:'None in store',c.transit?`${n(c.transit)} on the way`:'',c.buffer!=null&&c.buffer!==undefined?`Titan buffer ${n(c.buffer)}`:(O.basis&&O.basis.has_alignment?'No Titan buffer':''),c.dg?`${esc(c.dg)}${c.fill!=null?' '+Math.round(c.fill*100)+'% full':''}`:'',c.rank?esc(c.rank.toLowerCase()):''].filter(Boolean).join(' · ');
-    const qtys=`Manager ${n(c.manager)} · App ${n(c.app)}`;
-    const ctl=O.can_decide?`<input type="checkbox" data-i="${c.i}" ${pick[c.i]?'checked':''} aria-label="Order ${esc(c.sku)}">`:'';
-    const qin=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${pick[c.i]||c.manager||c.app||1}" aria-label="Quantity">`:'';
-    return `<div class="lrow">${ctl||'<span></span>'}<div><b>${esc(c.sku)}</b> <span class="muted">${esc(c.brand_name)} · ${inr(c.mrp)} MRP</span> <span class="tag">${side[c.side]}</span>
-      <div class="small">${facts}</div><div class="small muted">${qtys}${c.qty_differs?' · quantities differ':''}</div>
-      ${c.flags.map(f=>`<div class="small flag">⚠ ${esc(f)}</div>`).join('')}${(c.notes||[]).filter(t=>c.side==='manager'||!c.reasons.includes(t)).map(t=>`<div class="small fyi"><span class="hist">${c.history==='new'?'New':'Restock'}</span> ${esc(t.replace(/^Restocking: /,'').replace(/^New to this store: /,''))}</div>`).join('')}${c.side!=='manager'&&c.reasons.length?`<div class="small why2">App: ${esc(c.reasons.join(' · '))}</div>`:''}</div>${qin}</div>`;
-  }).join('')||'<p class="muted">Nothing here.</p>';
-  document.querySelectorAll('#lines [data-i]').forEach(cb=>cb.onchange=()=>{const i=cb.dataset.i;const q=Number(document.querySelector(`[data-q="${i}"]`).value||1);if(cb.checked)pick[i]=q;else delete pick[i];selSum();});
-  document.querySelectorAll('#lines [data-q]').forEach(inp=>inp.oninput=()=>{const i=inp.dataset.q;const cb=document.querySelector(`[data-i="${i}"]`);const q=Number(inp.value||0);if(q>0){pick[i]=q;cb.checked=true;}else{delete pick[i];cb.checked=false;}selSum();});
+function line(c){
+  const v=VERDICT[verdict(c)];
+  const who={manager:'Manager',app:'App',both:'Both'}[c.side];
+  const disp=c.fill!=null?Math.round(c.fill*100):null;
+  const buf=c.buffer!=null&&c.buffer!==undefined?n(c.buffer):(O.basis&&O.basis.has_alignment?'None':'');
+  const ctl=O.can_decide?`<input type="checkbox" data-i="${c.i}" ${pick[c.i]?'checked':''} aria-label="Order ${esc(c.sku)}">`:'<span></span>';
+  const qty=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${defQty(c)}" aria-label="Quantity of ${esc(c.sku)}">`:`<span class="small">${c.manager?'M '+n(c.manager):''}${c.manager&&c.app?' · ':''}${c.app?'A '+n(c.app):''}</span>`;
+  return `<div class="orow2">${ctl}
+    <div class="ow"><div><b>${esc(c.sku)}</b> <span class="tag">${who}</span>${c.history==='new'?' <span class="hist">New</span>':c.history==='restock'?' <span class="hist">Restock</span>':''}</div>
+      <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div></div>
+    <span class="r num">${n(c.s90)}</span><span class="r num">${n(c.o90)}</span>
+    <span class="r num${c.site?'':' none'}">${c.site?n(c.site):'None'}</span>
+    <span class="r num">${c.transit?n(c.transit):'0'}</span>
+    <span class="r num">${buf}</span>
+    <span class="r num${disp!=null&&disp>=100?' full':''}">${disp!=null?disp+'%':''}</span>
+    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${esc(why(c))}</span>${more(c)}</div>
+    <span class="r">${qty}</span></div>`;
 }
 
 function drawTracking(){
