@@ -88,7 +88,7 @@ table.list td { font-size: 15px; }
 table.list tr:last-child td { border-bottom: 0; }
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 label { display: block; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
-input[type=text], input[type=password], input[type=date], input[type=time], input[type=number], input[type=search],
+input[type=text], input[type=password], input[type=date], input[type=time], input[type=number], input[type=search], input[type=month],
 select, textarea { font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid #c9ced6;
   border-radius: 8px; background: #fff; color: var(--ink); width: 100%; }
 textarea { min-height: 70px; }
@@ -283,3 +283,6 @@ h2.dangerhead { color: #a3251c; }
 .card.dangerzone { border-color: #eccbc7; background: #fffafa; }
 button.dangerfill { background: #b42318; border-color: #b42318; color: #fff; }
 .say { font-size: 13px; color: var(--navy-2); font-weight: 600; min-height: 18px; margin-top: 3px; }
+/* salaries on the month view */
+table.grid td.money, table.grid th.tot.money { white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 8px; text-align: right; }
+.paynote { margin: 8px 0; line-height: 1.5; }

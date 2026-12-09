@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Salaries · {{ store.display_name }} · Attendance{% endblock %}
+{% block body %}
+<h1>Salaries · {{ store.display_name }}</h1>
+<p class="sub">Monthly salary for each person. A salary you save here applies from the month you pick onwards; earlier months keep what they had. Only the Owner and admins see salaries.</p>
+<div class="pager">
+  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=month) }}">← {{ first.strftime('%B %Y') }} calendar</a>
+</div>
+<form method="post" class="card">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field" style="max-width:260px">
+    <label for="month">Apply from</label>
+    <input id="month" type="month" name="month" value="{{ month }}" required>
+  </div>
+  <div class="scroll"><table class="list">
+    <thead><tr><th>#</th><th>Name</th><th>Salary in {{ first.strftime('%b %Y') }}</th><th>New salary (₹ a month)</th><th>Earlier</th></tr></thead>
+    <tbody>
+    {% for p in people %}{% set uid = p.user_id|string %}{% set h = history.get(uid, []) %}
+      <tr>
+        <td class="num">{{ p.user_id }}</td>
+        <td>{{ p.name or '(no name)' }}{% if not p.on_device %} <span class="small muted">· no longer on the device</span>{% endif %}</td>
+        <td class="num">{{ current[uid]|rupees if uid in current else '—' }}</td>
+        <td><input type="text" inputmode="decimal" name="sal_{{ uid }}" placeholder="{{ current[uid]|round|int if uid in current else 'e.g. 15000' }}" aria-label="New salary for {{ p.name or p.user_id }}" style="max-width:150px"></td>
+        <td class="small muted">{% for m, a in h %}{{ a|rupees }} from {{ m }}{{ '; ' if not loop.last }}{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="small muted">Leave a box empty to keep the salary as it is. Pay is cut by a day's pay (salary ÷ days in the month) for each absent day (A), and half that for each half day (HD) or half-day leave with the other half absent (HLA). Approved leave, approved half-day leave and leave still waiting for approval aren't cut.</p>
+  <button type="submit">Save salaries</button>
+</form>
+{% endblock %}

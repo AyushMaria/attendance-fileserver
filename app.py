@@ -235,6 +235,7 @@ def register_template_helpers(app):
     app.jinja_env.filters["isodate"] = isodate
     app.jinja_env.filters["storename"] = storename
     app.jinja_env.filters["inr"] = inr
+    app.jinja_env.filters["rupees"] = lambda v: "₹" + indian(round(float(v or 0)))
     app.jinja_env.filters["storenames"] = storenames
     app.jinja_env.filters["strftime_hm"] = lambda dt: dt.strftime("%H:%M")
     app.jinja_env.filters["localtime"] = localtime

@@ -136,6 +136,19 @@ def month(store, month):
             allow = {"used": used, "left": a.allowance - used, "of": a.allowance}
         rows.append({"person": p, "cells": cells, "totals": summarize(cells), "allow": allow,
                      "can_act": auth.can_act_for(g.user, store, p["user_id"], conn)})
+    # Salaries and pay cuts: the Owner and admins only (managers and staff never see them).
+    show_pay = g.user["role"] in ("owner", "admin")
+    pay_total = None
+    if show_pay:
+        import salary
+        sal = salary.salaries_for(conn, store, first)
+        pay_total = {"salary": 0, "cut": 0, "pay": 0, "people": 0}
+        for r in rows:
+            r["pay"] = salary.pay(sal.get(str(r["person"]["user_id"])), first, r["totals"])
+            if r["pay"]:
+                pay_total["people"] += 1
+                for k in ("salary", "cut", "pay"):
+                    pay_total[k] += r["pay"][k]
     headcount = []
     for i, d in enumerate(days):
         if d > now.date():
@@ -147,7 +160,8 @@ def month(store, month):
         prev=shift_month(first, -1).strftime("%Y-%m"), next=shift_month(first, 1).strftime("%Y-%m"),
         this_month=now.strftime("%Y-%m"), today=now.date(), show_all=show_all, who=who,
         uses_wo=data.uses_weekly_offs, uses_co=data.uses_comp_offs,
-        allowance=data.policy.allowance, uses_half=data.half_hours is not None)
+        allowance=data.policy.allowance, uses_half=data.half_hours is not None,
+        show_pay=show_pay, pay_total=pay_total)
 
 
 # ----------------------------------------------------------------- day

@@ -47,7 +47,7 @@
       <span class="small">
         {% if r.sync_key_hash %}<span class="{{ 'pill warn' if s.stale else 'pill good' }}">synced {{ r.last_sync_at|ago }}</span>{% endif %}
         {% if r.last_sync_note %}<span class="muted">{{ ' · ' if r.sync_key_hash }}{{ r.last_sync_note }}</span>{% endif %}
-        <span class="muted">{{ ' · ' if r.sync_key_hash or r.last_sync_note }}{{ s.staff }} on device · <a href="{{ url_for('admin.staff_names', store=r.store) }}">staff names</a></span>
+        <span class="muted">{{ ' · ' if r.sync_key_hash or r.last_sync_note }}{{ s.staff }} on device · <a href="{{ url_for('admin.staff_names', store=r.store) }}">staff names</a> · <a href="{{ url_for('admin.salaries', store=r.store) }}">salaries</a></span>
       </span>
     </div>
     {% if not r.sync_key_hash %}<div class="msg error" style="margin:10px 0 0"><b>No sync key yet.</b> This store's PC can't send punches until a key is entered under Sync key below.</div>{% endif %}

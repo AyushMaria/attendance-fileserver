@@ -287,6 +287,49 @@ def leave_tally(store):
 BULK_LINE = re.compile(r"^\s*#?\s*([A-Za-z0-9]+)\s*[,;:\t=\-–]+\s*(.+?)\s*$")
 
 
+@bp.route("/stores/<store>/salaries", methods=["GET", "POST"])
+@auth.require_role("owner")
+def salaries(store):
+    """Each person's monthly salary, set from a chosen month on (earlier months keep the old one)."""
+    import salary
+    conn = db.get_db()
+    row = store_row(store)
+    month = request.values.get("month") or clock.now_local().strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        abort(400)
+    first = date(int(month[:4]), int(month[5:]), 1)
+    people = conn.execute("SELECT * FROM employees WHERE store=? AND hidden=0 "
+                          "ORDER BY CAST(user_id AS INTEGER), user_id", (store,)).fetchall()
+    current = salary.salaries_for(conn, store, first)
+    if request.method == "POST":
+        changed, bad = 0, []
+        for p in people:
+            uid = str(p["user_id"])
+            raw = request.form.get(f"sal_{uid}", "").replace(",", "").replace("₹", "").strip()
+            if raw == "":
+                continue
+            try:
+                amount = round(float(raw), 2)
+            except ValueError:
+                bad.append(p["name"] or f"#{uid}")
+                continue
+            if amount < 0 or amount > 10_000_000:
+                bad.append(p["name"] or f"#{uid}")
+                continue
+            if current.get(uid) == amount:
+                continue
+            salary.set_salary(conn, store, uid, month, amount, g.user["id"])
+            db.audit(conn, g.user["id"], "salary.set", f"{store}:{uid}", {"amount": amount, "from": month}, ip())
+            changed += 1
+        conn.commit()
+        flash(f"Saved {changed} salar{'ies' if changed != 1 else 'y'} from {first:%B %Y}.", "ok")
+        if bad:
+            flash("Not a valid amount for: " + ", ".join(bad[:10]), "error")
+        return redirect(url_for("admin.salaries", store=store, month=month))
+    return render_template("salaries.html", store=row, people=people, current=current,
+                           history=salary.history(conn, store), month=month, first=first)
+
+
 @bp.route("/stores/<store>/names", methods=["GET", "POST"])
 @auth.require_role("owner")
 def staff_names(store):

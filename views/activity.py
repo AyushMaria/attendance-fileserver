@@ -137,6 +137,15 @@ def describe(r, d, n):
             "staff.names": f"{who} renamed staff at {s}",
             "roster.apply": f"The staff list for {s} was loaded",
         }.get(a, f"{who} changed {_poss(s)} settings")
+    if a == "salary.set":
+        store, _, uid = t.partition(":")
+        amt = d.get("amount")
+        from datetime import date as _date
+        try:
+            frm = _date.fromisoformat((d.get("from") or "") + "-01").strftime("%b %Y")
+        except ValueError:
+            frm = d.get("from") or ""
+        return f"{who} set {_poss(n.person(store, uid))} salary" + (f" to ₹{amt:,.0f}" if isinstance(amt, (int, float)) else "") + (f" from {frm}" if frm else "")
     if a == "settings.comp":
         return f"{who} changed the comp-off rules"
     if a == "user.create":

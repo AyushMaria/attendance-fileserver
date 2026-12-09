@@ -4,7 +4,7 @@
 <h1>Activity</h1>
 <p class="sub">Who did what, newest first (last 300). Times are local.</p>
 <div class="pager">
-  {% for k, label in [('', 'Everything'), ('login', 'Sign-ins'), ('leave', 'Leave'), ('comp', 'Comp-offs'), ('day', 'Corrections'), ('weekly_off', 'Weekly offs'), ('user', 'Accounts'), ('store', 'Stores'), ('stock', 'Stock'), ('settings', 'Settings'), ('sync', 'Syncs')] %}
+  {% for k, label in [('', 'Everything'), ('login', 'Sign-ins'), ('leave', 'Leave'), ('comp', 'Comp-offs'), ('day', 'Corrections'), ('weekly_off', 'Weekly offs'), ('user', 'Accounts'), ('store', 'Stores'), ('stock', 'Stock'), ('settings', 'Settings'), ('salary', 'Salaries'), ('sync', 'Syncs')] %}
     <a class="btn small {{ '' if kind == k else 'plain' }}" href="{{ url_for('admin.audit_log', kind=k or None) }}">{{ label }}</a>
   {% endfor %}
 </div>

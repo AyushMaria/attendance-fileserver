@@ -11,6 +11,7 @@
   <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=next) }}">Next ►</a>
   <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=this_month) }}">This month</a>
   <a class="btn small plain" href="{{ url_for('main.day', store=store.store, day=today.isoformat()) }}">Today's view</a>
+  {% if g.user.role == 'owner' %}<a class="btn small plain" href="{{ url_for('admin.salaries', store=store.store, month=first.strftime('%Y-%m')) }}">Salaries</a>{% endif %}
   <form method="get" style="margin-left:auto">
     <input type="text" name="who" value="{{ who }}" placeholder="Find a person" aria-label="Find a person" style="width:150px;font-size:14px;padding:5px 8px">
     {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
@@ -19,6 +20,9 @@
   <a class="small" href="{{ url_for('main.month', store=store.store, month=first.strftime('%Y-%m'), all=(None if show_all else 1), who=(who or None)) }}">{{ 'Hide people no longer on the device' if show_all else 'Show people no longer on the device' }}</a>
 </div>
 
+{% if show_pay and pay_total and pay_total.people %}
+<p class="small paynote">Salaries for {{ pay_total.people }} {{ 'person' if pay_total.people == 1 else 'people' }}: <b>{{ pay_total.salary|rupees }}</b>, cut <b>{{ pay_total.cut|rupees }}</b> for unapproved absences, to pay <b>{{ pay_total.pay|rupees }}</b>{% if first.strftime('%Y-%m') == this_month %} <span class="muted">(so far: only days up to today count)</span>{% endif %}. A day's pay is the salary ÷ {{ days|length }} days; each A costs a day, each HD or HLA half a day. Approved leave, half-day leave and leave still waiting for approval aren't cut.</p>
+{% endif %}
 {% if not rows %}
   <div class="card">No staff yet. They appear after the store's first sync.</div>
 {% else %}
@@ -30,6 +34,7 @@
     <th class="tot first" title="Present (incl. late)">Present</th><th class="tot" title="Late">Late</th>{% if uses_wo %}<th class="tot" title="Weekly off">Week off</th>{% endif %}
     <th class="tot" title="Leave this month">Leave</th>{% if uses_co %}<th class="tot" title="Comp-off">Comp-off</th>{% endif %}<th class="tot" title="Unapproved absences (A and A*)">Unapproved</th>
     {% if allowance is not none %}<th class="tot" title="Leaves used this leave year, up to the end of this month (or today)">Used of {{ allowance }}</th><th class="tot" title="Leaves left">Left</th>{% endif %}
+    {% if show_pay %}<th class="tot first" title="Monthly salary">Salary</th><th class="tot" title="Cut for unapproved absences: a day's pay (salary ÷ days in the month) for each A, half for each HD and HLA">Cut</th><th class="tot" title="Salary minus the cut">Pay</th>{% endif %}
   </tr></thead>
   <tbody>
   {% for r in rows %}
@@ -59,6 +64,9 @@
       <td class="tot">{{ t.L }}</td>{% if uses_co %}<td class="tot">{{ t.CO }}</td>{% endif %}<td class="tot">{{ t.unapproved }}</td>
       {% if allowance is not none %}{% set al = r.allow %}<td class="tot">{{ al.used if al else '' }}</td>
       <td class="tot" style="{{ 'color:#9b2218;font-weight:600' if al and al.left <= 0 }}">{{ al.left if al else '' }}</td>{% endif %}
+      {% if show_pay %}{% set py = r.pay %}{% if py %}<td class="tot first money">{{ py.salary|rupees }}</td>
+      <td class="tot money" style="{{ 'color:#9b2218' if py.cut }}" title="{{ py.cut_days }} day{{ '' if py.cut_days == 1 else 's' }} × {{ py.per_day|rupees }}">{{ ('−' ~ (py.cut|rupees)) if py.cut else '0' }}</td>
+      <td class="tot money"><b>{{ py.pay|rupees }}</b></td>{% else %}<td class="tot first muted" colspan="3">{% if g.user.role == 'owner' %}<a href="{{ url_for('admin.salaries', store=store.store, month=first.strftime('%Y-%m')) }}">set salary</a>{% else %}no salary{% endif %}</td>{% endif %}{% endif %}
     </tr>
   {% endfor %}
   </tbody>
@@ -66,6 +74,7 @@
     <td class="name">In that day</td>
     {% for n in headcount %}<td class="num {{ 'tdy' if days[loop.index0] == today }}">{{ '' if n is none else n }}</td>{% endfor %}
     <td colspan="{{ 4 + (1 if uses_wo else 0) + (1 if uses_co else 0) + (2 if allowance is not none else 0) }}"></td>
+    {% if show_pay %}<td class="tot first money">{{ pay_total.salary|rupees }}</td><td class="tot money">{{ ('−' ~ (pay_total.cut|rupees)) if pay_total.cut else '0' }}</td><td class="tot money"><b>{{ pay_total.pay|rupees }}</b></td>{% endif %}
   </tr></tfoot>
 </table>
 </div>

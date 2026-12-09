@@ -223,6 +223,16 @@ CREATE TABLE IF NOT EXISTS stock_orders (
     doc        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_stock_orders ON stock_orders(store, status);
+-- monthly salary per person, from a month on (salary.py); seen by the Owner and admins only
+CREATE TABLE IF NOT EXISTS staff_salaries (
+    store      TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    from_month TEXT NOT NULL,
+    amount     REAL NOT NULL,
+    set_by     INTEGER,
+    set_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    PRIMARY KEY (store, user_id, from_month)
+);
 -- what each store held on each closing stock report date: {design key: pieces} (stock/history.py)
 CREATE TABLE IF NOT EXISTS stock_snapshots (
     store TEXT NOT NULL,
