@@ -5,7 +5,7 @@ same proposal the app makes its own shortlist within the store's budget:
 
   1. Leave out designs already in the store (unless they sell more than one a month, or the store
      is below Titan's buffer for them: in store + on the way + on order), designs
-     already on order, and designs with no sale at either store in 90 days. New designs with no
+     already on order, and designs with no sale here in 90 days. New designs with no
      history may take a small share of the budget, but only Titan's top ranks (Superhead, Head)
      and only in display groups below 95% of Titan's norm.
   2. Score = 2 x sales here (90 days) + sales at our other store(s) + a bonus when the display
@@ -20,9 +20,10 @@ its reasons; every manager line the app would not have picked carries the flags 
 
 A design with no sale in 90 days is one of three things, and only the first is a warning:
   idle     - in the store now and still not selling;
-  restock  - not in the store, but sold here or at the other store before (the stored sales history
+  restock  - not in the store, but sold here before (the stored sales history
              reaches back further than 90 days): it may not have sold because it wasn't there;
-  new      - never sold at either store in the stored history, and not in the store.
+  new      - never sold here in the stored history, and not in the store.
+Everything is judged on the ordering store alone; the other store's sales and ratings are not used.
 A restocked design that sold `proven` or more here before is picked like a proven seller.
 """
 
@@ -84,7 +85,7 @@ def context(store_id, reports, alignment, on_order, cfg, new_on_order=None, shel
             shelf[k] = r["shelf_age"]
         # Titan's buffer for this design at this store, and what Titan counts on the way
         buffers[k] = {"buffer": _n(r.get("buffer")), "transit": _n(r.get("transit")), "tag": r.get("status") or ""}
-    # Titan's rating of each design at the other store(s), and any store marking it end of life.
+    # Any store marking a design end of life (Titan shows EOL only where the store holds stock).
     other_tags, eol = {}, set()
     for sid, st in ((alignment or {}).get("stores") or {}).items():
         for r in st.get("rows") or []:
@@ -167,8 +168,9 @@ def describe(line, ctx):
     last_here = _hist(ctx["here"], sku, "last_sold")
     last_other = max((d for d in (_hist(idx, sku, "last_sold") for idx in ctx["others"]) if d), default=None)
     history = ""
-    if s90 + o90 <= 0 and ctx["has_sales"]:
-        history = "idle" if site > 0 else ("restock" if last_here or last_other else "new")
+    # Judged on this store alone: an order is for this store, so the other store's sales don't count.
+    if s90 <= 0 and ctx["has_sales"]:
+        history = "idle" if site > 0 else ("restock" if last_here else "new")
     shelf = next((ctx["shelf"][k] for k in keys(sku) if k in ctx["shelf"]), None)
     b = next((ctx["buffers"][k] for k in keys(sku) if k in ctx["buffers"]), None)
     on_order = _on_order(ctx["on_order"], sku)
@@ -194,14 +196,12 @@ def describe(line, ctx):
 def _score(f):
     # Speed on the shelf once the stock history can measure it; units sold in 90 days until then.
     here = f["shelf_rate90"] if f.get("shelf_kind") in ("measured", "none") else f["s90"]
-    s = 2 * here + f["o90"]
+    s = 2 * here
     if f["history"] == "restock":
         s += 0.5 * f["total_here"]      # sold before it ran out
     if f["buffer"] and f["holds"] < f["buffer"]:
         s += 1                          # below Titan's buffer for this store
-    # Titan's own rating here; with none (no stock here), half the weight of the other store's
-    t = TAG_POINTS.get((f.get("tag") or "").upper())
-    s += t if t is not None else 0.5 * TAG_POINTS.get((f.get("other_tag") or "").upper(), 0)
+    s += TAG_POINTS.get((f.get("tag") or "").upper(), 0)     # Titan's rating at this store
     if f["fill"] is not None and f["fill"] < FILL_OK:
         s += 3 * (1 - f["fill"])
     if f["rank"] == "SUPERHEAD":
@@ -229,7 +229,7 @@ def shortlist(lines, ctx, budget):
             continue        # Titan is discontinuing it: only a proven seller here is worth reordering
         if f["site"] > 0 and f["s30"] <= 1 and not (f["buffer"] and f["holds"] < f["buffer"]):
             continue
-        if f["s90"] + f["o90"] > 0 or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]):
+        if f["s90"] > 0 or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]):
             cands.append(ln)
         elif f["rank"] in TOP_RANKS and f["fill"] is not None and f["fill"] < FILL_OK:
             fresh.append(ln)
@@ -266,8 +266,6 @@ def shortlist(lines, ctx, budget):
         reasons = []
         if f["s90"]:
             reasons.append(f"Sold {f['s90']:g} here in 90 days")
-        if f["o90"]:
-            reasons.append(f"{f['o90']:g} at {other_name}")
         if f["history"] == "restock":
             reasons.append(restock_note(f, other_name))
         if (f.get("status") or "").upper() == EOL:
@@ -318,7 +316,7 @@ def restock_note(f, other_name):
     if f["last_here"]:
         sold = f" ({f['total_here']:g} sold)" if f["total_here"] else ""
         return f"Restocking: last sold here {_date(f['last_here'])}{sold}"
-    return f"Restocking: not stocked here lately; last sold at {other_name} {_date(f['last_other'])}"
+    return "Restocking: sold here before"
 
 
 def notes(line, f, ctx):
@@ -327,7 +325,7 @@ def notes(line, f, ctx):
         return [restock_note(f, " + ".join(NAMES[o] for o in OTHERS.get(ctx["store"], [])))]
     if f["history"] == "new":
         since = f" (sales history from {_date(ctx['history_from'].isoformat())})" if ctx.get("history_from") else ""
-        return [f"New to this store: never sold at either store{since}, and not in stock"]
+        return [f"New to this store: never sold here{since}, and not in stock"]
     return []
 
 
@@ -342,7 +340,7 @@ def flags(line, f, ctx):
         out.append(f"Titan rates it {f['tag'].lower()} here")
     if f["history"] == "idle":
         age = f" ({f['shelf_age']:g} days on the shelf)" if f.get("shelf_age") else ""
-        out.append(f"In store and no sale at either store in 90 days{age}")
+        out.append(f"In store and no sale here in 90 days{age}")
     if f["site"] > 0 and f["s30"] <= 1 and f["history"] != "idle" and not f["buffer"]:
         out.append(f"Already {f['site']:g} in store")
     if f["on_order"] > 0:
@@ -387,7 +385,7 @@ def compare(lines, picks, facts, ctx):
             "notes": notes(ln, f, ctx),
         })
     order = {"manager": 0, "app": 1, "both": 2}
-    rows.sort(key=lambda r: (order[r["side"]], -len(r["flags"]), -(r["s90"] + r["o90"])))
+    rows.sort(key=lambda r: (order[r["side"]], -len(r["flags"]), -r["s90"]))
     return rows
 
 

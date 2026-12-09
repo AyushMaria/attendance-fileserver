@@ -79,18 +79,17 @@ function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
   const rest=all.filter(x=>!shown.includes(x.replace(/^(⚠ |App: )/,'')));
-  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.tag?`Titan status here: ${c.tag}`:'',c.other_tag?`Titan status at ${(O.basis||{}).others||'the other store'}: ${c.other_tag}`:'',c.age_at_sale!=null?`On the shelf ${n(c.age_at_sale)} days when it last sold here`:'',c.shelf_kind==='est'?'Avg days on shelf is an estimate until the stock history has 30 days of it on the shelf':'',`${(O.basis||{}).others||'Other store'}: ${n(c.o90)} sold in 90 days${c.last_other?`, last on ${shortDay(c.last_other)}`:''}`,c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
+  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.tag?`Titan status here: ${c.tag}`:'',c.age_at_sale!=null?`On the shelf ${n(c.age_at_sale)} days when it last sold here`:'',c.shelf_kind==='est'?'Avg days on shelf is an estimate until the stock history has 30 days of it on the shelf':'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
   const items=rest.concat(extra);
   return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${esc(x)}</div>`).join('')}</details>`:'';
 }
 const defQty=c=>pick[c.i]||c.manager||c.app||1;
-// Titan's seller rating here (or at the other store when there's none here).
+// Titan's seller rating at this store.
 function tagChip(c){
-  const t=(c.tag||'').trim(), o=(c.other_tag||'').trim();
+  const t=(c.tag||'').trim();
   const cls=x=>/very fast|^fast/i.test(x)?'t-fast':/medium/i.test(x)?'t-med':/slow|no consumption/i.test(x)?'t-slow':'t-none';
   const short=x=>x.replace(/ Stock Positive$/i,'').replace(/ Seller$/i,'');
   if(t&&!/^no stock$/i.test(t))return `<div class="tchip ${cls(t)}">Titan: ${esc(short(t))} here</div>`;
-  if(o&&!/^no stock$/i.test(o))return `<div class="tchip ${cls(o)} faint">Titan: ${esc(short(o))} at ${esc((O.basis||{}).others||'the other store')}</div>`;
   return '';
 }
 function shelfCell(c){
@@ -108,7 +107,7 @@ function hist(c){
   if(!b.has_sales||c.total_here===undefined)return '';
   const since=b.history_from?` since ${new Date(b.history_from+'T00:00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})}`:'';
   const here=c.last_here?`Last sold here ${shortDay(c.last_here)}`:'Never sold here';
-  const counts=`${n(c.total_here)} here${b.others?`, ${n(c.total_other)} at ${b.others}`:''}${since}`;
+  const counts=`${n(c.total_here)} sold here${since}`;
   return `${here} · ${counts}`;
 }
 

@@ -71,10 +71,10 @@ def test_pick_ranks_by_sales_and_leaves_out_the_wrong_lines():
                   sales_other=sale("D1", 3),
                   stock_rows=[stock("C1", 1)], on_order={"F1": 1})
     picks, facts, spent = O.shortlist(L, ctx, 1_000_000)
-    assert set(picks) == {0, 1, 3, 4}            # C1 already in store and slow, F1 already on order
+    # C1 already in store and slow, F1 already on order, D1 sold only at the other store (not counted)
+    assert set(picks) == {0, 1, 4}
     assert picks[4]["qty"] == 2                  # sold 7 here: two pieces
-    assert picks[3]["reasons"] == ["3 at Titan Nirala"]
-    assert spent == 50000
+    assert spent == 40000
 
 
 def test_budget_and_new_design_share():
@@ -126,10 +126,10 @@ def test_no_recent_sale_idle_restock_or_new():
     picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
     rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
     assert rows["I1"]["history"] == "idle"
-    assert rows["I1"]["flags"] == ["In store and no sale at either store in 90 days (240 days on the shelf)"]
+    assert rows["I1"]["flags"] == ["In store and no sale here in 90 days (240 days on the shelf)"]
     assert rows["R1"]["history"] == "restock" and rows["R1"]["flags"] == []
     assert rows["R1"]["notes"] == ["Restocking: last sold here 10 May 2026 (4 sold)"]
-    assert rows["O1"]["notes"] == ["Restocking: not stocked here lately; last sold at Titan Nirala 1 Jun 2026"]
+    assert rows["O1"]["history"] == "new"        # sold only at the other store: new to this one
     assert rows["N1"]["history"] == "new" and rows["N1"]["flags"] == []
     # R1 sold well before it ran out, so the app picks it as a proven seller; N1 and O1 are not picked
     assert set(picks) == {1} and "Restocking: last sold here 10 May 2026 (4 sold)" in picks[1]["reasons"]
@@ -320,7 +320,7 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 7
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 8
 
 
 def test_history_on_every_line_and_end_of_life():
@@ -334,6 +334,6 @@ def test_history_on_every_line_and_end_of_life():
     rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
     e1 = rows["E1"]
     assert (e1["s90"], e1["o90"], e1["total_here"], e1["last_here"]) == (0, 1, 1, "2026-08-01")
-    assert e1["history"] == "" and e1["status"] == "EOL"
+    assert e1["history"] == "restock" and e1["status"] == "EOL"   # judged on this store alone
     assert e1["flags"] == ["Titan: end of life (being discontinued)"]
     assert "E2" not in rows                       # EOL and not a proven seller here: the app leaves it
