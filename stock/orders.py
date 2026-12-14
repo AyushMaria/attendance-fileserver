@@ -43,9 +43,12 @@ DEFAULTS = {
 FILL_OK = 0.95
 EOL = "EOL"           # Titan's status for a design being discontinued
 # Titan's seller rating for a design at a store (PRODUCTSTATUS in the alignment report), as score points.
+# Checked against our own sales (Dec 2026): the Very Slow .. Very Fast scale only ranks designs that are
+# selling. "Slow" sells about as much as "Medium", and ~97% of "Slow" and "Very Slow" designs sold in the
+# last 90 days, so neither is marked down or flagged. The real non-sellers are No Consumption and EOL.
 TAG_POINTS = {"VERY FAST SELLER": 2, "FAST SELLER": 1.5, "MEDIUM SELLER": 0.5,
-              "SLOW SELLER": -1, "VERY SLOW SELLER": -1.5, "NO CONSUMPTION STOCK POSITIVE": -1.5}
-SLOW_TAGS = {"SLOW SELLER", "VERY SLOW SELLER", "NO CONSUMPTION STOCK POSITIVE"}
+              "SLOW SELLER": 0.5, "VERY SLOW SELLER": 0, "NO CONSUMPTION STOCK POSITIVE": -1.5}
+NO_SALE_TAGS = {"NO CONSUMPTION STOCK POSITIVE"}
 OTHERS = {"mall": ["nirala"], "nirala": ["mall"], "fastrack": ["mall", "nirala"]}
 NAMES = {"mall": "Titan Mall", "nirala": "Titan Nirala", "fastrack": "Fastrack"}
 
@@ -336,8 +339,8 @@ def flags(line, f, ctx):
     out = []
     if (f.get("status") or "").upper() == EOL:
         out.append("Titan: end of life (being discontinued)")
-    elif (f.get("tag") or "").upper() in SLOW_TAGS:
-        out.append(f"Titan rates it {f['tag'].lower()} here")
+    elif (f.get("tag") or "").upper() in NO_SALE_TAGS:
+        out.append("Titan: in stock here with no recent sale (No Consumption)")
     if f["history"] == "idle":
         age = f" ({f['shelf_age']:g} days on the shelf)" if f.get("shelf_age") else ""
         out.append(f"In store and no sale here in 90 days{age}")

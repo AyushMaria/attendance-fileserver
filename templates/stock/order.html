@@ -87,7 +87,7 @@ const defQty=c=>pick[c.i]||c.manager||c.app||1;
 // Titan's seller rating at this store.
 function tagChip(c){
   const t=(c.tag||'').trim();
-  const cls=x=>/very fast|^fast/i.test(x)?'t-fast':/medium/i.test(x)?'t-med':/slow|no consumption/i.test(x)?'t-slow':'t-none';
+  const cls=x=>/very fast|^fast/i.test(x)?'t-fast':/medium|slow/i.test(x)?'t-med':/no consumption/i.test(x)?'t-slow':'t-none';
   const short=x=>x.replace(/ Stock Positive$/i,'').replace(/ Seller$/i,'');
   if(t&&!/^no stock$/i.test(t))return `<div class="tchip ${cls(t)}">Titan: ${esc(short(t))} here</div>`;
   return '';

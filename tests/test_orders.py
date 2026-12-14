@@ -150,20 +150,22 @@ def test_titans_buffer_on_each_line():
 
 
 def test_titans_rating_at_this_store():
-    """Each store's own Titan rating: a slow one flags the manager's line, a fast one helps the app's pick;
-    with no stock here the other store's rating counts at half weight."""
-    L = lines_of(("T1", "TI", 1, 10000, 1), ("T2", "TI", 1, 10000, 0), ("T3", "TI", 1, 10000, 0))
-    ctx = ctx_for(sales_here=sale("T1", 1) + sale("T2", 1) + sale("T3", 1))
-    ctx["buffers"] = {"T1": {"buffer": 0, "transit": 0, "tag": "Very Slow Seller"},
-                      "T2": {"buffer": 0, "transit": 0, "tag": "Very Fast Seller"},
-                      "T3": {"buffer": 0, "transit": 0, "tag": "No Stock"}}
-    ctx["other_tags"] = {"T3": "Fast Seller", "T1": "Very Fast Seller"}
+    """Titan's rating at this store: a fast one helps the app's pick. Slow and Very Slow designs still
+    sell (checked against our sales), so only No Consumption flags the manager's line."""
+    L = lines_of(("T1", "TI", 1, 10000, 1), ("T2", "TI", 1, 10000, 0), ("T3", "TI", 1, 10000, 0),
+                 ("T4", "TI", 1, 10000, 1), ("T5", "TI", 1, 10000, 1))
+    ctx = ctx_for(sales_here=sale("T1", 1) + sale("T2", 1) + sale("T3", 1) + sale("T4", 1) + sale("T5", 1))
+    tag = lambda t: {"buffer": 0, "transit": 0, "tag": t}
+    ctx["buffers"] = {"T1": tag("No Consumption Stock Positive"), "T2": tag("Very Fast Seller"), "T3": tag("No Stock"),
+                      "T4": tag("Very Slow Seller"), "T5": tag("Slow Seller")}
     picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
     rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
-    assert rows["T1"]["flags"] == ["Titan rates it very slow seller here"]
-    assert rows["T1"]["tag"] == "Very Slow Seller" and rows["T1"]["status"] == "Very Slow Seller"
+    assert rows["T1"]["flags"] == ["Titan: in stock here with no recent sale (No Consumption)"]
+    assert rows["T4"]["flags"] == [] and rows["T5"]["flags"] == []
+    assert rows["T4"]["tag"] == "Very Slow Seller" and rows["T4"]["status"] == "Very Slow Seller"
     assert "Titan: Very Fast Seller here" in picks[1]["reasons"]
-    assert O._score(facts[1]) > O._score(facts[2]) > O._score(facts[0])
+    # very fast > slow (as medium) > very slow = unrated > no consumption
+    assert O._score(facts[1]) > O._score(facts[4]) > O._score(facts[3]) == O._score(facts[2]) > O._score(facts[0])
 
 
 # ---- the flow, through the site ------------------------------------------------------------
@@ -320,7 +322,7 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 8
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 9
 
 
 def test_history_on_every_line_and_end_of_life():
