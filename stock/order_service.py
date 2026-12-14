@@ -202,8 +202,9 @@ def create(user, conn, store_id, filename, data):
 # 3: Titan's buffer for each design; 4: sales history on every line and Titan's end-of-life status;
 # 5: shelf age at the last sale; 6: average days on the shelf from the stock history;
 # 7: Titan's seller rating at each store; 8: judged on the ordering store alone;
-# 9: Slow and Very Slow ratings no longer flagged, only No Consumption and end of life).
-CHECKS = 9
+# 9: Slow and Very Slow ratings no longer flagged, only No Consumption and end of life;
+# 10: months sold in the last 12, and new designs ranked by their family and brand here).
+CHECKS = 10
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):

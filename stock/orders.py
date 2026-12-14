@@ -5,11 +5,14 @@ same proposal the app makes its own shortlist within the store's budget:
 
   1. Leave out designs already in the store (unless they sell more than one a month, or the store
      is below Titan's buffer for them: in store + on the way + on order), designs
-     already on order, and designs with no sale here in 90 days. New designs with no
-     history may take a small share of the budget, but only Titan's top ranks (Superhead, Head)
-     and only in display groups below 95% of Titan's norm.
-  2. Score = 2 x sales here (90 days) + sales at our other store(s) + a bonus when the display
-     group is below 95% full (bigger the emptier) + a small bonus for Titan's top ranks.
+     already on order, and designs with no sale here in 90 days. Designs never sold here
+     may take a small share of the budget, only in display groups below 95% of Titan's norm, and
+     only if other models of their family sell here or Titan ranks them Superhead or Head.
+  2. Score = 2 x sales here (90 days) + half a point for each of the last 12 months it sold in
+     + a bonus when the display group is below 95% full (bigger the emptier) + a small bonus for
+     Titan's top ranks. A design never sold here is ranked by how its family and its brand sell at
+     this store instead (a back-test on our sales, Dec 2026: 10-15% of such designs sold within 90
+     days when their family sells here, 1% when it doesn't).
   3. No more designs in a display group than its gap (norm - in store - on the way - on order),
      unless the design is a proven seller here.
   4. One piece per design, two if it sold 6 or more in 90 days.
@@ -30,7 +33,7 @@ A restocked design that sold `proven` or more here before is picked like a prove
 from .alignment import TOP_RANKS, lookup
 from .shelf import age_at_sale
 from .compute import keys
-from .salesdata import BRANDS, _lookup, _n, _sales_index, _stock_index
+from .salesdata import BRANDS, _lookup, _n, _sales_index, _stock_index, family
 
 DEFAULTS = {
     "budget": {"mall": 300000, "nirala": 300000, "fastrack": 100000},
@@ -38,6 +41,7 @@ DEFAULTS = {
     "late_days": 10,        # an order still not fully in after this many days is late
     "cover_months": 3,      # flag a brand when the store holds more than this many months of its sales
     "proven": 3,            # sold this many here in 90 days: skip the display-group limit
+    "proven_months": 6,     # or sold here in this many of the last 12 months
     "two_pieces": 6,        # sold this many here in 90 days: suggest two pieces
 }
 FILL_OK = 0.95
@@ -180,11 +184,21 @@ def describe(line, ctx):
     # Against Titan's buffer: what the store holds now, what's on the way and what's already ordered.
     holds = site + (b["transit"] if b else 0) + on_order
     shelf_avg = _shelf_avg(ctx, sku, total_here, b)
+    # The last 12 months here: how steadily it sells, and how its family and brand sell at this store.
+    here = ctx["here"] or {}
+    s365 = _sold(here, sku, "s365") if here else 0.0
+    fam = family(keys(sku)[0])
+    fam365 = max((here.get("fam365") or {}).get(fam, 0) - max(s365, 0), 0)
+    brand_name = str(ctx["code_name"].get(line.get("brand"), line.get("brand") or "")).upper()
+    watch365 = here.get("watch365") or 0
+    brand_share = max((here.get("brand365") or {}).get(brand_name, 0), 0) / watch365 if watch365 > 0 else None
     tag = (b or {}).get("tag") or ""
     other_tag = next((ctx["other_tags"][k] for k in keys(sku) if k in ctx["other_tags"]), "")
     is_eol = any(k in ctx["eol"] for k in keys(sku)) or (status or "").upper() == EOL
     return {"key": keys(sku)[0], "s30": s30, "s90": s90, "o90": o90, "site": site, **shelf_avg,
             "history": history, "total_here": total_here, "total_other": total_other,
+            "s365": s365, "months12": int(_sold(here, sku, "months12")) if here else 0,
+            "family": fam, "fam365": fam365, "brand_name": brand_name, "brand_share": brand_share,
             "last_here": last_here.isoformat() if last_here else None,
             "age_at_sale": age_at_sale(next((ctx["shelf_log"][k] for k in keys(sku) if k in ctx["shelf_log"]), None),
                                        last_here) if last_here else None,
@@ -199,7 +213,12 @@ def describe(line, ctx):
 def _score(f):
     # Speed on the shelf once the stock history can measure it; units sold in 90 days until then.
     here = f["shelf_rate90"] if f.get("shelf_kind") in ("measured", "none") else f["s90"]
-    s = 2 * here
+    s = 2 * here + 0.5 * min(f.get("months12") or 0, 12)      # how much, and how steadily
+    if f["history"] == "new":
+        # Never sold here: go by how its family and its brand sell at this store.
+        fam = f.get("fam365") or 0
+        s += 0 if fam <= 0 else (2 if fam < 4 else (2.5 if fam < 11 else 3))
+        s += 2 * (f.get("brand_share") or 0)
     if f["history"] == "restock":
         s += 0.5 * f["total_here"]      # sold before it ran out
     if f["buffer"] and f["holds"] < f["buffer"]:
@@ -234,7 +253,8 @@ def shortlist(lines, ctx, budget):
             continue
         if f["s90"] > 0 or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]):
             cands.append(ln)
-        elif f["rank"] in TOP_RANKS and f["fill"] is not None and f["fill"] < FILL_OK:
+        elif f["fill"] is not None and f["fill"] < FILL_OK and (
+                f["rank"] in TOP_RANKS or (f["history"] == "new" and f["fam365"] > 0)):
             fresh.append(ln)
     order = lambda ln: (-_score(facts[ln["i"]]), -facts[ln["i"]]["s90"], ln["cost"])  # noqa: E731
     cands.sort(key=order)
@@ -256,7 +276,8 @@ def shortlist(lines, ctx, budget):
         f = facts[ln["i"]]
         qty = 2 if f["s90"] >= cfg["two_pieces"] else 1
         qty = min(qty, ln["qty"] or 1)
-        proven = f["s90"] >= cfg["proven"] or (f["history"] == "restock" and f["total_here"] >= cfg["proven"])
+        proven = (f["s90"] >= cfg["proven"] or f["months12"] >= cfg["proven_months"]
+                  or (f["history"] == "restock" and f["total_here"] >= cfg["proven"]))
         if f["dg"] in room and not proven and room[f["dg"]] < 1:
             return
         cost = ln["cost"] * qty
@@ -269,12 +290,20 @@ def shortlist(lines, ctx, budget):
         reasons = []
         if f["s90"]:
             reasons.append(f"Sold {f['s90']:g} here in 90 days")
+        if f["months12"] >= 3:
+            reasons.append(f"Sold in {f['months12']} of the last 12 months")
         if f["history"] == "restock":
             reasons.append(restock_note(f, other_name))
         if (f.get("status") or "").upper() == EOL:
             reasons.append("Titan: end of life, but a proven seller here")
         if is_new:
-            reasons.append(f"New design, Titan rank {f['rank'].title()}")
+            top = f["rank"] in TOP_RANKS
+            if f["fam365"] > 0:
+                reasons.append(family_note(f) + (f"; Titan rank {f['rank'].title()}" if top else ""))
+            else:
+                reasons.append(f"New design, Titan rank {f['rank'].title()}")
+            if (f.get("brand_share") or 0) >= 0.1:
+                reasons.append(f"{f['brand_name'].title()} is {_pct(f['brand_share'])} of this store's watch sales")
         if f["fill"] is not None and f["fill"] < FILL_OK:
             reasons.append(f"{f['dg']} display {_pct(f['fill'])} full")
         if f["site"]:
@@ -322,13 +351,19 @@ def restock_note(f, other_name):
     return "Restocking: sold here before"
 
 
+def family_note(f):
+    return f"New here; other {f['family']} models sold {f['fam365']:g} here in 12 months"
+
+
 def notes(line, f, ctx):
     """Plain information about a line: new to the store, or back after a gap. Not a warning."""
     if f["history"] == "restock":
         return [restock_note(f, " + ".join(NAMES[o] for o in OTHERS.get(ctx["store"], [])))]
     if f["history"] == "new":
         since = f" (sales history from {_date(ctx['history_from'].isoformat())})" if ctx.get("history_from") else ""
-        return [f"New to this store: never sold here{since}, and not in stock"]
+        fam = (f"Other {f['family']} models sold {f['fam365']:g} here in 12 months" if f["fam365"] > 0
+               else f"No other {f['family']} model has sold here in 12 months")
+        return [f"New to this store: never sold here{since}, and not in stock", fam]
     return []
 
 
@@ -381,6 +416,8 @@ def compare(lines, picks, facts, ctx):
             "dg": f["dg"], "fill": f["fill"], "rank": f["rank"], "status": f["status"], "history": f["history"],
             "tag": f["tag"], "other_tag": f["other_tag"],
             "total_here": f["total_here"], "total_other": f["total_other"],
+            "months12": f["months12"], "s365": f["s365"], "family": f["family"], "fam365": f["fam365"],
+            "brand_share": f["brand_share"],
             "last_here": f["last_here"], "last_other": f["last_other"], "age_at_sale": f["age_at_sale"],
             "shelf_kind": f["shelf_kind"], "shelf_days": f["shelf_days"], "shelf_days_in": f["shelf_days_in"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),

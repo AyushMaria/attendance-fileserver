@@ -1,9 +1,10 @@
 """Shared helpers for sales and stock reports: units sold per design over the last 30 and 90 days
 (leaving out one-day bulk orders), stock per design, and Titan's brand codes."""
 
+import re
 from datetime import date, timedelta
 
-from .compute import keys
+from .compute import is_watch, keys
 
 BULK_PIECES = 5       # this many of one SKU on one day, making up half its sales, looks like a bulk order
 
@@ -24,8 +25,16 @@ def _ymd(s):
         return None
 
 
+def family(key):
+    """'1843SL02' -> '1843': the case number that every strap and dial version of a design shares."""
+    m = re.match(r"^([A-Z]*\d+)", str(key or ""))
+    return m.group(1) if m else str(key or "")
+
+
 def _sales_index(rows):
-    """Units sold per SKU key in the last 30 and 90 days of the report, net of returns."""
+    """Units sold per SKU key in the last 30 and 90 days of the report, net of returns. Also the last
+    12 months: pieces per design (s365), months with a sale (months12), and pieces per family
+    (fam365) and per brand of watch (brand365, with the store's total in watch365)."""
     dated = [(_ymd(r.get("date")), r) for r in rows or []]
     dated = [(d, r) for d, r in dated if d]
     if not dated:
@@ -35,9 +44,20 @@ def _sales_index(rows):
     d30, d90 = last - timedelta(days=29), last - timedelta(days=89)
     s30, s90, mrp, names, days = {}, {}, {}, {}, {}
     total, last_sold = {}, {}      # over the whole stored history, for new and restocked designs
+    d365 = last - timedelta(days=364)
+    s365, month_set, fam365, brand365, watch365 = {}, {}, {}, {}, 0.0
     for d, r in dated:
         q = _n(r.get("qty"))
         k = keys(r.get("sku"))[0]
+        if d >= d365:
+            s365[k] = s365.get(k, 0) + q
+            if q > 0:
+                month_set.setdefault(k, set()).add((d.year, d.month))
+            if is_watch(r.get("brand_code"), r.get("brand")):
+                fam365[family(k)] = fam365.get(family(k), 0) + q
+                b = str(r.get("brand") or "").upper()
+                brand365[b] = brand365.get(b, 0) + q
+                watch365 += q
         total[k] = total.get(k, 0) + q
         if q > 0 and (k not in last_sold or d > last_sold[k]):
             last_sold[k] = d
@@ -60,6 +80,8 @@ def _sales_index(rows):
         if top >= BULK_PIECES and top * 2 >= s90.get(k, 0):
             bulk[k] = top
     return {"s30": s30, "s90": s90, "brand": brand_of, "bulk": bulk, "total": total, "last_sold": last_sold,
+            "s365": s365, "months12": {k: len(v) for k, v in month_set.items()},
+            "fam365": fam365, "brand365": brand365, "watch365": watch365,
             "first": min(d for d, _ in dated), "last": last}, last, mrp, names
 
 

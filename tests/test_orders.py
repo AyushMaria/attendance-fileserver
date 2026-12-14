@@ -168,6 +168,54 @@ def test_titans_rating_at_this_store():
     assert O._score(facts[1]) > O._score(facts[4]) > O._score(facts[3]) == O._score(facts[2]) > O._score(facts[0])
 
 
+def monthly(sku, months, end="2026-11-20"):
+    """One sale in each of the last `months` months."""
+    e = date.fromisoformat(end)
+    return [r for m in range(months) for r in sale(sku, 1, day=(e - timedelta(days=30 * m)).isoformat())]
+
+
+def test_steady_sellers_rank_higher_and_count_as_proven():
+    """Months sold in the last 12 count alongside the 90-day figure (back-test, Dec 2026: a design that
+    sold in 7+ of 12 months sold again within 90 days 80% of the time; in 2-3 months, 37%)."""
+    L = lines_of(("S1", "TI", 1, 10000, 0), ("B1", "TI", 1, 10000, 0))
+    groups = [{"dg": "TI-X", "norm": 10, "have": 10, "fill": 1.0}]            # the display is full
+    ctx = ctx_for(sales_here=monthly("S1", 8) + sale("B1", 3), groups=groups,
+                  skus={"S1": ["TI-X", "TAIL", ""], "B1": ["TI-X", "TAIL", ""]})
+    picks, facts, _ = O.shortlist(L, ctx, 1_000_000)
+    assert (facts[0]["months12"], facts[0]["s90"]) == (8, 3) and facts[1]["months12"] == 1
+    assert O._score(facts[0]) > O._score(facts[1])                           # same 90 days, steadier year
+    assert "Sold in 8 of the last 12 months" in picks[0]["reasons"]
+    # two sales in 90 days is under the proven bar, but 6 months of the last 12 is proven: display limit skipped
+    L2 = lines_of(("S2", "TI", 1, 10000, 0), ("B2", "TI", 1, 10000, 0))
+    ctx2 = ctx_for(sales_here=monthly("S2", 6, end="2026-10-20") + sale("B2", 2), groups=groups,
+                   skus={"S2": ["TI-X", "TAIL", ""], "B2": ["TI-X", "TAIL", ""]})
+    picks2, facts2, _ = O.shortlist(L2, ctx2, 1_000_000)
+    assert facts2[0]["s90"] == 2 and facts2[0]["months12"] == 6 and set(picks2) == {0}
+
+
+def test_new_designs_ranked_by_family_and_brand_here():
+    """A design never sold here goes by how its family and brand sell at this store (back-test: 10-15%
+    sold within 90 days when the family sells here, 1% when it doesn't)."""
+    L = lines_of(("1843KM09", "TI", 1, 10000, 0),      # family 1843 sells here; Titan ranks it only Tail
+                 ("7777SL01", "TI", 1, 10000, 0),      # top rank, but its family never sold here
+                 ("5555SL01", "BR", 1, 10000, 1))      # manager's pick: family and brand unknown here
+    groups = [{"dg": "TI-X", "norm": 10, "have": 5, "fill": 0.5}]
+    ctx = ctx_for(sales_here=sale("1843SL02", 4) + sale("1843NL01", 2, day="2026-06-01") + sale("A1", 1), groups=groups,
+                  skus={"1843KM09": ["TI-X", "TAIL", ""], "7777SL01": ["TI-X", "HEAD", ""], "5555SL01": ["TI-X", "TAIL", ""]},
+                  cfg={"new_share": 0.5})
+    picks, facts, _ = O.shortlist(L, ctx, 30000)                             # room for one new design
+    assert facts[0]["family"] == "1843" and facts[0]["fam365"] == 6 and facts[1]["fam365"] == 0
+    assert facts[0]["brand_share"] == 1.0 and facts[2]["brand_share"] == 0
+    assert O._score(facts[0]) > O._score(facts[1])
+    assert set(picks) == {0}
+    assert picks[0]["reasons"][0] == "New here; other 1843 models sold 6 here in 12 months"
+    assert "Titan is 100% of this store's watch sales" in picks[0]["reasons"]
+    rows = {r["sku"]: r for r in O.compare(L, picks, facts, ctx)}
+    assert rows["5555SL01"]["notes"][1] == "No other 5555 model has sold here in 12 months"
+    assert rows["1843KM09"]["notes"][1] == "Other 1843 models sold 6 here in 12 months"
+    assert rows["5555SL01"]["flags"] == []                                   # a note, not a warning
+
+
 # ---- the flow, through the site ------------------------------------------------------------
 
 def post_proposal(c, raw, store=None):
@@ -322,7 +370,7 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 9
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 10
 
 
 def test_history_on_every_line_and_end_of_life():

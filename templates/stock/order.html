@@ -108,7 +108,8 @@ function hist(c){
   const since=b.history_from?` since ${new Date(b.history_from+'T00:00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})}`:'';
   const here=c.last_here?`Last sold here ${shortDay(c.last_here)}`:'Never sold here';
   const counts=`${n(c.total_here)} sold here${since}`;
-  return `${here} · ${counts}`;
+  const steady=c.months12?` · sold in ${c.months12} of the last 12 months`:'';
+  return `${here} · ${counts}${steady}`;
 }
 
 function drawCompare(){
