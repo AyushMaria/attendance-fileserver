@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Payslips · Attendance{% endblock %}
+{% block body %}
+<h1>{% if preview is defined %}Payslip{% else %}My payslips{% endif %}</h1>
+{% if preview %}<p class="pill warn">Not paid yet: a preview of the figures as they stand today.</p>{% endif %}
+{% if not slips %}
+<div class="card"><p>No payslips yet. They appear here once a month's salary has been paid.</p></div>
+{% endif %}
+{% for m, r in slips %}
+<details class="card" style="margin-bottom:12px;max-width:620px" {{ 'open' if (sel == m or (not sel and loop.first)) }}>
+  <summary><strong>{{ m }}</strong> · {{ r.net|rupees if r.net >= 0 else ('−' ~ (-r.net)|rupees) }}{% if r.paid_on %} <span class="small muted">· paid {{ 'by bank' if r.paid_mode == 'bank' else 'in cash' }} on {{ r.paid_on }}</span>{% endif %}</summary>
+  <p class="small muted" style="margin-top:8px">{{ r.name }} · #{{ r.user_id }}{% if r.paid_ref %} · ref {{ r.paid_ref }}{% endif %}</p>
+  <table class="list">
+    <tbody>
+      <tr><td>Monthly salary</td><td class="num">{{ r.salary|rupees }}</td></tr>
+      {% if r.employed < r.days %}<tr><td>Days employed</td><td class="num">{{ r.employed }} of {{ r.days }}</td></tr>{% endif %}
+      <tr><td>Salary for the month</td><td class="num">{{ r.base|rupees }}</td></tr>
+      {% if r.absence %}<tr><td>Absent {{ r.cut_days|round(1)|string|replace('.0','') }} day{{ '' if r.cut_days == 1 else 's' }} ({{ r.per_day|rupees }} a day)</td><td class="num">−{{ r.absence|rupees }}</td></tr>{% endif %}
+      {% for l, a in r.additions %}<tr><td>{{ l }}</td><td class="num">+{{ a|rupees }}</td></tr>{% endfor %}
+      {% if r.pt %}<tr><td>Professional tax</td><td class="num">−{{ r.pt|rupees }}</td></tr>{% endif %}
+      {% if r.deposit %}<tr><td>Security deposit</td><td class="num">−{{ r.deposit|rupees }}</td></tr>{% endif %}
+      {% if r.loan %}<tr><td>Loan repayment</td><td class="num">−{{ r.loan|rupees }}</td></tr>{% endif %}
+      {% if r.advance %}<tr><td>Advance taken back</td><td class="num">−{{ r.advance|rupees }}</td></tr>{% endif %}
+      {% if r.deducted %}<tr><td>Deductions{% if r.deductions %} <span class="small muted">({% for l, a in r.deductions %}{{ l }}{{ ', ' if not loop.last }}{% endfor %})</span>{% endif %}</td><td class="num">−{{ r.deducted|rupees }}</td></tr>{% endif %}
+      {% if r.deposit_refund %}<tr><td>Security deposit returned</td><td class="num">+{{ r.deposit_refund|rupees }}</td></tr>{% endif %}
+      {% if r.forfeited_salary is defined and r.forfeited_salary is not none and r.final and not r.notice_served %}<tr><td colspan="2" class="small muted">Left without serving notice: the month's salary and the deposit are kept.</td></tr>{% endif %}
+      <tr style="font-weight:700"><td>Net pay</td><td class="num">{{ r.net|rupees if r.net >= 0 else ('−' ~ (-r.net)|rupees) }}</td></tr>
+      {% if r.carry_out %}<tr><td colspan="2" class="small muted">{{ r.carry_out|rupees }} still to be taken back next month.</td></tr>{% endif %}
+      {% if (r.deposit_held + r.deposit) and not r.final %}<tr><td colspan="2" class="small muted">Security deposit held: {{ (r.deposit_held + r.deposit)|rupees }}.</td></tr>{% endif %}
+    </tbody>
+  </table>
+</details>
+{% endfor %}
+{% endblock %}

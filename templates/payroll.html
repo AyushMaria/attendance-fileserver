@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% set owner = g.user.role == 'owner' %}
+{% block title %}Payroll · {{ store.display_name }} · {{ first.strftime('%b %Y') }}{% endblock %}
+{% block body %}
+<h1>Payroll · {{ store.display_name }}</h1>
+<p class="sub">{{ first.strftime('%B %Y') }}.
+{% if doc.frozen %}<span class="pill good">Marked paid</span> These figures are fixed{% if doc.paid_at %} since {{ doc.paid_at[:10] }}{% endif %}.
+{% elif month > this_month %}<span class="pill">Not started</span> A month ahead: absences aren't known yet.
+{% elif month == this_month %}<span class="pill warn">In progress</span> Absences count up to today, so these figures will change until the month ends.
+{% else %}<span class="pill warn">Not paid yet</span> Worked out live from the calendar; mark it paid once you've paid everyone.{% endif %}</p>
+
+<div class="pager">
+  <a class="btn small plain" href="{{ url_for('payroll.month', store=store.store, month=prev) }}">← {{ prev }}</a>
+  <a class="btn small plain" href="{{ url_for('payroll.month', store=store.store, month=nxt) }}">{{ nxt }} →</a>
+  <form method="get" action="{{ url_for('payroll.payroll_home', store=store.store) }}">
+    <input type="month" name="m" value="{{ month }}" aria-label="Month"><button class="small" type="submit">Go</button>
+  </form>
+  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=month) }}">Calendar</a>
+  {% if owner %}<a class="btn small plain" href="{{ url_for('admin.salaries', store=store.store, month=month) }}">Salaries</a>{% endif %}
+  <a class="btn small plain" href="{{ url_for('payroll.sheet', store=store.store, month=month) }}">Excel</a>
+  {% if owner %}<a class="btn small plain" href="{{ url_for('payroll.bank_file', store=store.store, month=month) }}">Bank transfer file</a>{% endif %}
+</div>
+
+{% set t = doc.totals %}
+<div class="row" style="margin-bottom:14px">
+  <div class="card" style="flex:1 1 140px"><div class="small muted">People</div><div class="num" style="font-size:22px;font-weight:700">{{ t.people }}</div></div>
+  <div class="card" style="flex:1 1 140px"><div class="small muted">Net pay</div><div class="num" style="font-size:22px;font-weight:700">{{ t.net|rupees }}</div></div>
+  <div class="card" style="flex:1 1 140px"><div class="small muted">Absence cut</div><div class="num" style="font-size:22px;font-weight:700">{{ t.absence|rupees }}</div></div>
+  <div class="card" style="flex:1 1 140px"><div class="small muted">Taken back</div><div class="num" style="font-size:22px;font-weight:700">{{ (t.pt + t.deposit + t.advance + t.loan + t.deducted)|rupees }}</div>
+    <div class="small muted">tax {{ t.pt|rupees }} · deposit {{ t.deposit|rupees }} · advances {{ t.advance|rupees }} · loans {{ t.loan|rupees }}</div></div>
+</div>
+
+{% if not doc.rows %}
+<div class="card"><p>No one has a salary for {{ first.strftime('%B %Y') }} yet.{% if owner %} Set salaries on the <a href="{{ url_for('admin.salaries', store=store.store, month=month) }}">Salaries page</a>.{% endif %}</p></div>
+{% else %}
+<form method="post" action="{{ url_for('payroll.mark_paid', store=store.store, month=month) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<div class="scroll"><table class="list">
+  <thead><tr><th>#</th><th>Name</th><th>Salary</th><th>Earned</th><th>Absence</th><th>Added</th><th>Taken back</th><th>Net pay</th><th>{% if doc.frozen %}Paid{% else %}How paid{% endif %}</th></tr></thead>
+  <tbody>
+  {% for uid, r in doc.rows.items() %}
+    {% set back = r.pt + r.deposit + r.advance + r.loan + r.deducted %}
+    <tr>
+      <td class="num">{{ uid }}</td>
+      <td><a href="{{ url_for('payroll.person', store=store.store, uid=uid) }}">{{ r.name }}</a>
+        {% if r.final %}<br><span class="pill {{ 'good' if r.notice_served else ('warn' if r.pending_notice else 'bad') }}">
+          {% if r.notice_served %}Leaving · notice served{% elif r.pending_notice %}Leaving · notice not recorded{% else %}Left without notice{% endif %}</span>{% endif %}
+        {% if r.employed < r.days and not r.final %}<br><span class="small muted">{{ r.employed }} of {{ r.days }} days (joined this month)</span>{% endif %}</td>
+      <td class="num">{{ r.salary|rupees }}</td>
+      <td class="num">{{ r.base|rupees }}{% if r.employed < r.days %}<br><span class="small muted">{{ r.employed }}/{{ r.days }} days</span>{% endif %}</td>
+      <td class="num">{% if r.absence %}−{{ r.absence|rupees }}<br><span class="small muted">{{ r.cut_days|round(1)|string|replace('.0','') }} day{{ '' if r.cut_days == 1 else 's' }}</span>{% else %}—{% endif %}</td>
+      <td class="num">{% set add = r.additions|sum(attribute=1) %}{% if add %}+{{ add|rupees }}<br><span class="small muted">{% for l, a in r.additions %}{{ l }}{{ ', ' if not loop.last }}{% endfor %}</span>{% else %}—{% endif %}</td>
+      <td class="num">{% if back %}−{{ back|rupees }}<br><span class="small muted">
+        {%- set parts = [] -%}
+        {%- if r.pt %}{% set _ = parts.append('tax ' ~ r.pt|rupees) %}{% endif -%}
+        {%- if r.deposit %}{% set _ = parts.append('deposit ' ~ r.deposit|rupees) %}{% endif -%}
+        {%- if r.loan %}{% set _ = parts.append('loan ' ~ r.loan|rupees) %}{% endif -%}
+        {%- if r.advance %}{% set _ = parts.append('advance ' ~ r.advance|rupees) %}{% endif -%}
+        {%- if r.deducted %}{% set _ = parts.append('other ' ~ r.deducted|rupees) %}{% endif -%}
+        {{ parts|join(' · ') }}</span>{% else %}—{% endif %}
+        {% if r.carry_out %}<br><span class="pill warn">{{ r.carry_out|rupees }} carried to next month</span>{% endif %}</td>
+      <td class="num" style="font-weight:700">
+        {% if r.net < 0 %}<span class="pill bad">They owe {{ (-r.net)|rupees }}</span>{% else %}{{ r.net|rupees }}{% endif %}
+        {% if r.deposit_refund %}<br><span class="small muted">incl. deposit back {{ r.deposit_refund|rupees }}</span>{% endif %}
+        {% if r.forfeited_deposit or r.forfeited_salary %}<br><span class="small muted">kept: salary {{ r.forfeited_salary|rupees }}, deposit {{ r.forfeited_deposit|rupees }}</span>{% endif %}</td>
+      <td>{% if doc.frozen %}{{ 'Bank' if r.paid_mode == 'bank' else 'Cash' }} · {{ r.paid_on }}{% if r.paid_ref %}<br><span class="small muted">{{ r.paid_ref }}</span>{% endif %}
+          · <a class="small" href="{{ url_for('payroll.slip', store=store.store, month=month, uid=uid) }}">payslip</a>
+        {% elif owner %}
+          <select name="mode_{{ uid }}" aria-label="How {{ r.name }} was paid"><option value="cash" {{ 'selected' if r.pay_mode == 'cash' }}>Cash</option><option value="bank" {{ 'selected' if r.pay_mode == 'bank' }}>Bank</option></select>
+          <input type="date" name="date_{{ uid }}" value="{{ today }}" aria-label="Paid on" style="max-width:150px">
+          <input type="text" name="ref_{{ uid }}" placeholder="Reference (optional)" maxlength="60" aria-label="Reference" style="max-width:150px">
+        {% else %}<span class="small muted">{{ 'Bank' if r.pay_mode == 'bank' else 'Cash' }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% if owner and not doc.frozen %}
+  {% if doc.rows.values()|selectattr('pending_notice')|list %}
+  <p class="pill warn" style="display:inline-block">Someone leaving this month has no notice answer yet, so their pay shows as ₹0. Record whether they served notice on their page first.</p>
+  {% endif %}
+  <p class="small muted">Marking paid fixes these figures: later edits to salaries, attendance or advances won't change them. Deposits and loan repayments count from paid months. You can reopen the latest paid month if you made a mistake.</p>
+  <button type="submit" onclick="return confirm('Mark {{ first.strftime('%B %Y') }} as paid for {{ t.people }} people, {{ t.net|rupees }} in all?')">Mark {{ first.strftime('%B') }} as paid</button>
+{% endif %}
+</form>
+{% if owner and doc.frozen and not later_paid %}
+<form method="post" action="{{ url_for('payroll.reopen', store=store.store, month=month) }}" style="margin-top:12px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="small plain" type="submit" onclick="return confirm('Reopen {{ month }}? Its figures will be worked out live again.')">Reopen this month</button>
+</form>
+{% endif %}
+{% endif %}
+
+{% if missing %}
+<div class="card" style="margin-top:16px">
+  <strong>No salary set</strong>
+  <p class="small muted" style="margin:4px 0 0">{% for p in missing %}{{ p.name or ('#' ~ p.user_id) }}{{ ', ' if not loop.last }}{% endfor %}. They aren't in this payroll until a salary is set{% if owner %} on the <a href="{{ url_for('admin.salaries', store=store.store, month=month) }}">Salaries page</a>{% endif %}.</p>
+</div>
+{% endif %}
+
+{% if owner and cros %}
+<details class="card" style="margin-top:16px">
+  <summary><strong>Incentives: who is who</strong> <span class="small muted">· {{ crolinks|length }} of {{ cros|length }} salesperson names linked</span></summary>
+  <p class="small muted">Incentive schemes that end in a month are added to that month's pay. Titan's sales reports name salespeople their own way, so pick the person each name belongs to.</p>
+  <form method="post" action="{{ url_for('payroll.cro_links', store=store.store) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="month" value="{{ month }}">
+    <div class="row">
+    {% for c in cros %}
+      <div class="field"><label>{{ c }}</label>
+        <select name="cro::{{ c }}"><option value="">Not one of our staff</option>
+        {% for p in people %}<option value="{{ p.user_id }}" {{ 'selected' if crolinks.get(c) == p.user_id|string }}>{{ p.name or ('#' ~ p.user_id) }}</option>{% endfor %}
+        </select></div>
+    {% endfor %}
+    </div>
+    <button class="small" type="submit">Save</button>
+  </form>
+</details>
+{% endif %}
+{% endblock %}

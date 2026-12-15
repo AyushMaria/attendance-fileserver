@@ -457,7 +457,8 @@ class StoreData:
         # 1. people (hidden ones - not staff - only when asked for by name)
         self.people = conn.execute(
             f"SELECT * FROM employees WHERE store=?{only}"
-            f"{'' if user_ids is not None else ' AND hidden=0'}", args).fetchall()
+            f"{'' if user_ids is not None else ' AND hidden=0 AND (left_on IS NULL OR left_on>=?)'}",
+            args if user_ids is not None else args + [first.isoformat()]).fetchall()
         self.people = sorted(self.people, key=lambda r: natural_key(r["user_id"]))
         self.hidden = {r["user_id"] for r in conn.execute(
             "SELECT user_id FROM employees WHERE store=? AND hidden=1", (store,))}

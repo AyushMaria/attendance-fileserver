@@ -65,12 +65,14 @@ def create_app(overrides=None):
     from views.leave import bp as leave_bp
     from views.admin import bp as admin_bp
     from views.stock import bp as stock_bp
+    from views.payroll import bp as payroll_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(api_bp)
     app.register_blueprint(main_bp)
     app.register_blueprint(leave_bp)
     app.register_blueprint(admin_bp)
     app.register_blueprint(stock_bp)
+    app.register_blueprint(payroll_bp)
     csrf.exempt(api_bp)                    # the sync key, no cookies
     app.before_request(load_user)
     app.before_request(require_own_password)

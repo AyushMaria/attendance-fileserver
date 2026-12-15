@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Payroll · Attendance{% endblock %}
+{% block body %}
+<h1>Payroll</h1>
+<p class="sub">Each store's salaries by month. Open a month to see each person's pay, mark it paid, or download the sheet and bank file.</p>
+<div class="row">
+{% for store, months in stores %}
+  <div class="card" style="flex:1 1 260px">
+    <h2 style="margin-top:0">{{ store.display_name }}</h2>
+    {% for m, doc in months %}
+      <p style="margin:6px 0"><a href="{{ url_for('payroll.month', store=store.store, month=m) }}">{{ m }}</a>
+        · {{ doc.totals.people }} {{ 'person' if doc.totals.people == 1 else 'people' }} · <b>{{ doc.totals.net|rupees }}</b>
+        {% if doc.frozen %}<span class="pill good">Paid</span>{% elif m == this_month %}<span class="pill">In progress</span>{% elif doc.totals.people %}<span class="pill warn">Not paid</span>{% endif %}</p>
+    {% endfor %}
+  </div>
+{% else %}
+  <p>No stores.</p>
+{% endfor %}
+</div>
+{% endblock %}

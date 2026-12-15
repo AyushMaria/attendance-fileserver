@@ -140,11 +140,22 @@ def month(store, month):
     show_pay = g.user["role"] in ("owner", "admin")
     pay_total = None
     if show_pay:
+        import payroll
         import salary
+        from views.payroll import incentives_for
         sal = salary.salaries_for(conn, store, first)
-        pay_total = {"salary": 0, "cut": 0, "pay": 0, "people": 0}
+        month_key = first.strftime("%Y-%m")
+        doc = payroll.month_payroll(conn, store, month_key, incentives=incentives_for(conn, store, month_key))
+        pay_total = {"salary": 0, "cut": 0, "pay": 0, "people": 0, "frozen": doc.get("frozen")}
         for r in rows:
-            r["pay"] = salary.pay(sal.get(str(r["person"]["user_id"])), first, r["totals"])
+            uid = str(r["person"]["user_id"])
+            pr = doc["rows"].get(uid)
+            if pr:
+                # Net pay from the payroll: after professional tax, deposit, loans, advances and additions
+                r["pay"] = {"salary": pr["salary"], "per_day": pr["per_day"], "cut_days": pr["cut_days"],
+                            "cut": pr["absence"], "pay": pr["net"]}
+            else:
+                r["pay"] = salary.pay(sal.get(uid), first, r["totals"])
             if r["pay"]:
                 pay_total["people"] += 1
                 for k in ("salary", "cut", "pay"):

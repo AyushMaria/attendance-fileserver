@@ -233,6 +233,64 @@ CREATE TABLE IF NOT EXISTS staff_salaries (
     set_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     PRIMARY KEY (store, user_id, from_month)
 );
+-- payroll (payroll.py): each person's pay settings, one-off items, loans, and frozen paid months
+CREATE TABLE IF NOT EXISTS staff_pay (
+    store           TEXT NOT NULL,
+    user_id         TEXT NOT NULL,
+    joined_on       TEXT,
+    pt_override     REAL,
+    deposit_monthly REAL NOT NULL DEFAULT 0,
+    deposit_from    TEXT,
+    deposit_target  REAL NOT NULL DEFAULT 0,
+    deposit_opening REAL NOT NULL DEFAULT 0,
+    pay_mode        TEXT NOT NULL DEFAULT 'cash',
+    bank_name       TEXT NOT NULL DEFAULT '',
+    bank_holder     TEXT NOT NULL DEFAULT '',
+    bank_account    TEXT NOT NULL DEFAULT '',
+    bank_ifsc       TEXT NOT NULL DEFAULT '',
+    notice_given_on TEXT,
+    notice_served   INTEGER,
+    updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    PRIMARY KEY (store, user_id)
+);
+CREATE TABLE IF NOT EXISTS pay_items (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    store      TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    month      TEXT NOT NULL,
+    kind       TEXT NOT NULL CHECK (kind IN ('advance', 'addition', 'deduction')),
+    amount     REAL NOT NULL,
+    reason     TEXT NOT NULL DEFAULT '',
+    created_by INTEGER,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pay_items ON pay_items(store, month);
+CREATE TABLE IF NOT EXISTS pay_loans (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    store       TEXT NOT NULL,
+    user_id     TEXT NOT NULL,
+    amount      REAL NOT NULL,
+    instalment  REAL NOT NULL,
+    start_month TEXT NOT NULL,
+    reason      TEXT NOT NULL DEFAULT '',
+    created_by  INTEGER,
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE TABLE IF NOT EXISTS payroll_months (
+    store   TEXT NOT NULL,
+    month   TEXT NOT NULL,
+    doc     TEXT NOT NULL,
+    paid_by INTEGER,
+    paid_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    PRIMARY KEY (store, month)
+);
+-- which person a CRO name in the sales report is, for incentives in payroll
+CREATE TABLE IF NOT EXISTS cro_links (
+    store    TEXT NOT NULL,
+    cro_name TEXT NOT NULL,
+    user_id  TEXT NOT NULL,
+    PRIMARY KEY (store, cro_name)
+);
 -- what each store held on each closing stock report date: {design key: pieces} (stock/history.py)
 CREATE TABLE IF NOT EXISTS stock_snapshots (
     store TEXT NOT NULL,
@@ -381,6 +439,8 @@ ADDED_COLUMNS = [
     ("leaves", "half", "TEXT"),
     # the name the device itself last sent, shown beside a name typed on the website
     ("employees", "device_name", "TEXT NOT NULL DEFAULT ''"),
+    # last working day: off the calendars from the month after (payroll's leaving form)
+    ("employees", "left_on", "TEXT"),
 ]
 
 

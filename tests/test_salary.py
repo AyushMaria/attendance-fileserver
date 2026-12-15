@@ -38,8 +38,9 @@ def test_month_view_shows_pay_to_owner_and_admin_only(app, make, as_user, now):
     body = o.get("/calendar/mall/2026-11").data.decode()
     assert ">Salary</th>" in body and "₹15,000" in body
     # 1-5 Nov: present on the 2nd, absent the other four days -> 4 x 500 cut
-    assert "₹13,000" in body and "−₹2,000" in body
-    assert "₹13,000" in as_user(admin).get("/calendar/mall/2026-11").data.decode()
+    # ... and ₹200 professional tax: net 12,800
+    assert "₹12,800" in body and "−₹2,000" in body
+    assert "₹12,800" in as_user(admin).get("/calendar/mall/2026-11").data.decode()
     m = as_user(mgr).get("/calendar/mall/2026-11").data.decode()
     assert ">Salary</th>" not in m and "15,000" not in m
     assert as_user(mgr).get("/stores/mall/salaries").status_code in (302, 403, 404)

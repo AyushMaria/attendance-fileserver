@@ -18,6 +18,8 @@
   {% if me.role in ('owner', 'manager') %}{% set _ = links.append((url_for('leave.approvals'), 'Approvals', ep == 'leave.approvals', pending_count)) %}{% endif %}
   {% if stock_visible() %}{% set _ = links.append((url_for('stock.dashboard'), 'Stock', ep.startswith('stock.'), 0)) %}{% endif %}
   {% if me.role in ('owner', 'manager', 'admin') %}{% set _ = links.append((url_for('admin.staff'), 'Weekly offs', ep == 'admin.staff', 0)) %}{% endif %}
+  {% if me.role in ('cro', 'manager') and me.emp_user_id is not none %}{% set _ = links.append((url_for('payroll.my_payslips'), 'Payslips', ep == 'payroll.my_payslips', 0)) %}{% endif %}
+  {% if me.role in ('owner', 'admin') %}{% set _ = links.append((url_for('payroll.index'), 'Payroll', ep.startswith('payroll.'), 0)) %}{% endif %}
   {% if me.role == 'owner' %}
     {% set _ = links.append((url_for('admin.stores'), 'Stores', ep.startswith('admin.store') or ep in ('admin.names', 'admin.tally'), 0)) %}
     {% set _ = links.append((url_for('admin.users'), 'Accounts', ep.startswith('admin.') and 'user' in ep, 0)) %}

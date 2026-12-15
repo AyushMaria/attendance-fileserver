@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% set owner = g.user.role == 'owner' %}
+{% set uid = p.user_id|string %}
+{% block title %}{{ p.name or ('#' ~ uid) }} · Pay · {{ store.display_name }}{% endblock %}
+{% block body %}
+<h1>{{ p.name or ('#' ~ uid) }}</h1>
+<p class="sub">{{ store.display_name }} · #{{ uid }} · Salary {{ current|rupees if current else 'not set' }}
+  {% if p.left_on %}<span class="pill bad">Left {{ p.left_on }}</span>{% endif %}</p>
+<div class="pager">
+  <a class="btn small plain" href="{{ url_for('payroll.month', store=store.store, month=this_month) }}">← Payroll</a>
+  {% if owner %}<a class="btn small plain" href="{{ url_for('admin.salaries', store=store.store) }}">Salaries</a>{% endif %}
+</div>
+{% set ro = '' if owner else 'disabled' %}
+
+<div class="row" style="align-items:flex-start">
+<div style="flex:1 1 320px">
+
+<form method="post" class="card" style="margin-bottom:14px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="settings">
+  <h2 style="margin-top:0">Details</h2>
+  <div class="row">
+    <div class="field"><label for="joined_on">Joined on</label><input id="joined_on" type="date" name="joined_on" value="{{ sp.joined_on if sp and sp.joined_on }}" {{ ro }}>
+      <div class="small muted">Their first month is paid for the days from this date.</div></div>
+    <div class="field"><label for="pt">Professional tax a month</label><input id="pt" type="text" inputmode="decimal" name="pt_override" value="{{ (sp.pt_override|round|int) if sp and sp.pt_override is not none }}" placeholder="₹200 (₹300 in Feb)" {{ ro }}>
+      <div class="small muted">Leave empty for the usual. Put 0 if they don't pay it.</div></div>
+  </div>
+  <div class="field"><label>Paid by</label>
+    <label style="display:inline;font-weight:400"><input type="radio" name="pay_mode" value="cash" {{ 'checked' if not sp or sp.pay_mode != 'bank' }} {{ ro }}> Cash</label>
+    <label style="display:inline;font-weight:400;margin-left:12px"><input type="radio" name="pay_mode" value="bank" {{ 'checked' if sp and sp.pay_mode == 'bank' }} {{ ro }}> Bank transfer</label></div>
+  <div class="row">
+    <div class="field"><label for="bank_holder">Account holder</label><input id="bank_holder" type="text" name="bank_holder" maxlength="80" value="{{ sp.bank_holder if sp and sp.bank_holder }}" {{ ro }}></div>
+    <div class="field"><label for="bank_account">Account number</label><input id="bank_account" type="text" name="bank_account" inputmode="numeric" maxlength="30" autocomplete="off" value="{{ sp.bank_account if sp and sp.bank_account }}" {{ ro }}></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="bank_ifsc">IFSC</label><input id="bank_ifsc" type="text" name="bank_ifsc" maxlength="11" autocomplete="off" style="text-transform:uppercase" value="{{ sp.bank_ifsc if sp and sp.bank_ifsc }}" {{ ro }}></div>
+    <div class="field"><label for="bank_name">Bank</label><input id="bank_name" type="text" name="bank_name" maxlength="60" value="{{ sp.bank_name if sp and sp.bank_name }}" {{ ro }}></div>
+  </div>
+  {% if owner %}<button type="submit">Save details</button>{% endif %}
+</form>
+
+<form method="post" class="card" style="margin-bottom:14px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="deposit">
+  <h2 style="margin-top:0">Security deposit</h2>
+  <p>Held: <strong>{{ dep.held|rupees }}</strong>{% if dep.target %} of {{ dep.target|rupees }}{% if dep.left %} · {{ dep.left|rupees }} still to collect{% else %} <span class="pill good">Complete</span>{% endif %}{% endif %}</p>
+  <div class="row">
+    <div class="field"><label for="dm">Taken each month</label><input id="dm" type="text" inputmode="decimal" name="deposit_monthly" value="{{ sp.deposit_monthly|round|int if sp and sp.deposit_monthly }}" placeholder="500 or 1000" {{ ro }}></div>
+    <div class="field"><label for="df">Starting</label><input id="df" type="month" name="deposit_from" value="{{ sp.deposit_from if sp and sp.deposit_from else this_month }}" {{ ro }}></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="dt">Until it reaches</label><input id="dt" type="text" inputmode="decimal" name="deposit_target" value="{{ sp.deposit_target|round|int if sp and sp.deposit_target }}" placeholder="One month's salary" {{ ro }}>
+      <div class="small muted">Empty means their salary in the starting month. A later raise doesn't change it.</div></div>
+    <div class="field"><label for="do">Already held before this system</label><input id="do" type="text" inputmode="decimal" name="deposit_opening" value="{{ sp.deposit_opening|round|int if sp and sp.deposit_opening }}" placeholder="0" {{ ro }}></div>
+  </div>
+  {% if owner %}<button type="submit">Save deposit</button>{% endif %}
+  <p class="small muted">Given back with their last salary if they serve one month's notice; kept, along with that month's salary, if they leave without it.</p>
+</form>
+
+</div>
+<div style="flex:1 1 320px">
+
+<div class="card" style="margin-bottom:14px">
+  <h2 style="margin-top:0">Advances, additions and deductions</h2>
+  {% if owner %}
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="item">
+    <div class="row">
+      <div class="field"><label for="kind">What</label><select id="kind" name="kind">
+        <option value="advance">Advance (taken back from pay)</option>
+        <option value="addition">Addition (bonus, overtime…)</option>
+        <option value="deduction">Deduction (fine, breakage…)</option></select></div>
+      <div class="field"><label for="im">In the pay for</label><input id="im" type="month" name="month" value="{{ this_month }}"></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="ia">Amount (₹)</label><input id="ia" type="text" inputmode="decimal" name="amount" required></div>
+      <div class="field"><label for="ir">Reason</label><input id="ir" type="text" name="reason" maxlength="120" placeholder="e.g. Diwali advance"></div>
+    </div>
+    <button class="small" type="submit">Add</button>
+  </form>
+  {% endif %}
+  {% if items %}
+  <table class="list" style="margin-top:10px">
+    <thead><tr><th>Month</th><th>What</th><th>Amount</th><th></th></tr></thead>
+    <tbody>{% for it in items %}<tr>
+      <td>{{ it.month }}</td><td>{{ it.kind|capitalize }}{% if it.reason %}<br><span class="small muted">{{ it.reason }}</span>{% endif %}</td>
+      <td class="num">{{ '+' if it.kind == 'addition' else '−' }}{{ it.amount|rupees }}</td>
+      <td>{% if it.month in paid %}<span class="small muted">paid</span>{% elif owner %}
+        <form method="post" style="margin:0" onsubmit="return confirm('Remove this {{ it.kind }}?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="item_delete"><input type="hidden" name="id" value="{{ it.id }}"><button class="small plain" type="submit">Remove</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="small muted">None yet.</p>{% endif %}
+  {% if dep.carry %}<p class="pill warn">{{ dep.carry|rupees }} carried over from a month whose pay couldn't cover it.</p>{% endif %}
+  <p class="small muted">An advance is taken back from the month you pick. If the pay isn't enough (it never goes below zero), the rest is taken the month after.</p>
+</div>
+
+<div class="card" style="margin-bottom:14px">
+  <h2 style="margin-top:0">Loans</h2>
+  {% for ln, repaid, bal in loans %}
+    <div style="padding:8px 0;border-bottom:1px solid var(--line)">
+      <strong>{{ ln.amount|rupees }}</strong> at {{ ln.instalment|rupees }} a month from {{ ln.start_month }}{% if ln.reason %} · {{ ln.reason }}{% endif %}
+      <br><span class="small">{% if bal <= 0 %}<span class="pill good">Repaid</span>{% else %}{{ repaid|rupees }} repaid · {{ bal|rupees }} left{% endif %}</span>
+      {% if owner and not repaid %}<form method="post" style="display:inline;margin:0" onsubmit="return confirm('Remove this loan?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="loan_delete"><input type="hidden" name="id" value="{{ ln.id }}"><button class="small plain" type="submit">Remove</button></form>{% endif %}
+    </div>
+  {% else %}<p class="small muted">No loans.</p>{% endfor %}
+  {% if owner %}
+  <form method="post" style="margin-top:10px">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="loan">
+    <div class="row">
+      <div class="field"><label for="la">Loan amount (₹)</label><input id="la" type="text" inputmode="decimal" name="amount" required></div>
+      <div class="field"><label for="li">Taken back each month</label><input id="li" type="text" inputmode="decimal" name="instalment" required></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="ls">First repayment in</label><input id="ls" type="month" name="start_month" value="{{ this_month }}"></div>
+      <div class="field"><label for="lr">Reason</label><input id="lr" type="text" name="reason" maxlength="120"></div>
+    </div>
+    <button class="small" type="submit">Add loan</button>
+  </form>
+  {% endif %}
+</div>
+
+<form method="post" class="card dangerzone">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="leaving">
+  <h2 style="margin-top:0">Leaving</h2>
+  {% if p.left_on %}
+    <p>Last working day <strong>{{ p.left_on }}</strong>.
+      {% if sp and sp.notice_given_on %}Notice given {{ sp.notice_given_on }} (one month runs to {{ notice_ends }}).{% endif %}
+      {% if sp and sp.notice_served == 1 %}<span class="pill good">Notice served</span> Deposit back with the final pay.
+      {% elif sp and sp.notice_served == 0 %}<span class="pill bad">Notice not served</span> Final month's salary and the deposit are kept.
+      {% else %}<span class="pill warn">Notice not decided</span> Their final pay shows as ₹0 until you say.{% endif %}</p>
+  {% else %}
+    <p class="small muted">Fill this in when someone resigns or leaves. They stay on the calendars until their last day, then drop off from the month after.</p>
+  {% endif %}
+  <div class="row">
+    <div class="field"><label for="ng">Notice given on</label><input id="ng" type="date" name="notice_given_on" value="{{ sp.notice_given_on if sp and sp.notice_given_on }}" {{ ro }}></div>
+    <div class="field"><label for="lo">Last working day</label><input id="lo" type="date" name="left_on" value="{{ p.left_on or '' }}" {{ ro }}></div>
+  </div>
+  <div class="field"><label>Served the full month's notice?</label>
+    <label style="display:inline;font-weight:400"><input type="radio" name="served" value="yes" {{ 'checked' if sp and sp.notice_served == 1 }} {{ ro }}> Yes</label>
+    <label style="display:inline;font-weight:400;margin-left:12px"><input type="radio" name="served" value="no" {{ 'checked' if sp and sp.notice_served == 0 }} {{ ro }}> No</label>
+    <label style="display:inline;font-weight:400;margin-left:12px"><input type="radio" name="served" value="" {{ 'checked' if not sp or sp.notice_served is none }} {{ ro }}> Not decided yet</label></div>
+  {% if owner %}<button type="submit">{{ 'Update leaving' if p.left_on else 'Record leaving' }}</button>{% endif %}
+</form>
+{% if owner and p.left_on %}
+<form method="post" style="margin-top:8px" onsubmit="return confirm('Undo leaving? They go back on the calendars.');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="what" value="leaving_undo">
+  <button class="small plain" type="submit">Undo leaving</button>
+</form>
+{% endif %}
+
+</div>
+</div>
+
+{% if history %}<p class="small muted">Salary history: {% for m, a in history %}{{ a|rupees }} from {{ m }}{{ '; ' if not loop.last }}{% endfor %}.</p>{% endif %}
+{% endblock %}
