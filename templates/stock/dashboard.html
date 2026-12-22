@@ -16,6 +16,12 @@
   <div class="pills" id="stores"></div>
   <div class="tiles" id="tiles"></div>
 
+  <div class="card" id="norms"><h2>Display norms</h2><p class="note" id="nNote" style="margin:0 0 8px"></p>
+    <div id="nSum"></div>
+    <div class="tablewrap"><table id="tNorms"></table></div>
+    <p class="note" id="nMore" hidden><button class="link" id="nAll" type="button"></button></p>
+    <details id="nOkWrap" hidden style="margin-top:8px"><summary class="note" id="nOkT"></summary><p class="note" id="nOk"></p></details></div>
+
   <div class="grid2">
     <div class="card"><h2>Stock by days on shelf</h2><div class="bars" id="ageBars"></div><p class="note">Age unknown = items missing from Titan's alignment report.</p></div>
     <div class="card"><h2>Over 6 months, by brand</h2><div class="bars" id="brandBars"></div></div>
@@ -46,6 +52,7 @@
     <ul>
       <li>Stock value is the closing stock report's total at UCP (MRP).</li>
       <li>Days on shelf come from Shelf Age in Nikhil's weekly alignment report (Buffers sheet), moved on by the days since that report, and matched to the closing stock by SKU. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
+      <li>Display norms are Titan's own figures in the alignment report's Alignment sheet: designs in store plus on the way, on the report's date. They don't move with the daily closing stock. "Missing watches" are designs in that group that Titan keeps a buffer for here, with none in store or on the way; discontinued ones are left out.</li>
       <li>Pieces Titan's report still shows in transit are counted as new (0 days).</li>
       <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller for the other store in Titan's report.</li>
       <li>"Move now" means the other store has fewer pieces than Titan's buffer for it, counting its closing stock and pieces on the way; it suggests only enough to fill the buffer. "Move later" means it already has its buffer, or already has the piece when Titan gives no buffer.</li>
@@ -100,6 +107,29 @@ function group(rows,key){const m=new Map();for(const r of rows){const k=typeof k
 function table(el,head,rows,empty){
   el.innerHTML=rows.length?`<thead><tr>${head.map(h=>`<th class="${h.n?'n':''}">${h.t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${head[i].n?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>`:`<tbody><tr><td class="muted">${empty}</td></tr></tbody>`;
 }
+// Titan's display norm for each display group, against the designs in store and on the way.
+let allNorms=false;
+const shortDate=s=>s?new Date(s+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'';
+function drawNorms(){
+  const N=(D.norms||[]).filter(s=>view==='all'||s.store===view), many=N.length>1;
+  $('#nAll').onclick=()=>{allNorms=!allNorms;drawNorms();};
+  if(!N.length){
+    $('#nNote').textContent='No display norms for this view yet. They come from the weekly alignment report, uploaded on the Orders tab.';
+    $('#nSum').innerHTML='';$('#tNorms').innerHTML='';$('#nMore').hidden=$('#nOkWrap').hidden=true;return;
+  }
+  const days=Math.floor((Date.now()-new Date(N[0].date+'T00:00:00'))/864e5);
+  $('#nNote').innerHTML=`How many designs Titan wants on show in each display group, against what is in store or on the way. From the alignment report of ${esc(shortDate(N[0].date))}.${days>10?` <b class="nold">That report is ${days} days old, so upload the latest one on the Orders tab.</b>`:''}`;
+  $('#nSum').innerHTML=N.map(s=>`<div class="nsum"><b>${esc(s.store)}</b> ${s.below?`<span class="pill bad">${num(s.short)} designs short in ${s.below} group${s.below===1?'':'s'}</span>`:'<span class="pill ok">Every group at its norm</span>'} <span class="muted">${num(s.filled)} of ${num(s.norm)} filled (${Math.floor(s.filled*100/s.norm)}%)</span></div>`).join('');
+  const G=N.flatMap(s=>s.groups.map(g=>({...g,store:s.store})));
+  const low=G.filter(g=>g.short).sort((a,b)=>b.short-a.short||a.have/a.norm-b.have/b.norm), top=allNorms?low:low.slice(0,15);
+  const miss=g=>g.missing.length?`<details><summary class="note">${g.missing.length} missing watch${g.missing.length===1?'':'es'}</summary><div class="small">${g.missing.map(m=>esc(m.sku)+(m.rank?` <span class="muted">${esc(m.rank.toLowerCase())}</span>`:'')).join('<br>')}</div></details>`:'';
+  table($('#tNorms'),[{t:'Display group'},...(many?[{t:'Store'}]:[]),{t:'Norm',n:1},{t:'Have',n:1},{t:'Short',n:1}],
+    top.map(g=>[`<b>${esc(g.dg)}</b>${miss(g)}`,...(many?[esc(g.store)]:[]),num(g.norm),num(g.have),`<b class="nshort">${num(g.short)}</b>`]),'No display group is below its norm.');
+  $('#nMore').hidden=low.length<=15;$('#nAll').textContent=allNorms?'Show the 15 shortest':`Show all ${low.length} groups below norm`;
+  const ok=G.filter(g=>!g.short);
+  $('#nOkWrap').hidden=!ok.length;$('#nOkT').textContent=`${ok.length} group${ok.length===1?'':'s'} at or above the norm`;
+  $('#nOk').innerHTML=ok.map(g=>`${esc(g.dg)}${many?` (${esc(g.store)})`:''}: ${num(g.have)} of ${num(g.norm)}`).join('<br>');
+}
 function draw(){
   const none=!D.stock.length&&!D.sales.length;
   $('#empty').hidden=!none;$('#full').hidden=none;
@@ -123,6 +153,7 @@ function draw(){
   bars($('#ageBars'),group(S,'bucket').sort((a,b)=>order.indexOf(a.l)-order.indexOf(b.l)).map(g=>({...g,c:g.l==='12+ M'||g.l==='6–12 M'?'hot':g.l==='Age unknown'?'dim':''})),{pcs:true});
   bars($('#brandBars'),group(S.filter(r=>r.shelf_age>180),r=>r.brand||'Other').sort((a,b)=>b.v-a.v).slice(0,10));
   bars($('#statusBars'),group(S,'status').sort((a,b)=>b.v-a.v),{pcs:true});
+  drawNorms();
   const TA=S.filter(r=>r.transfer).sort(byMove), T=TA.slice(0,40);
   $('#trMore').textContent=TA.length>T.length?`Showing the top ${T.length} of ${TA.length} items. The Excel export has all of them.`:'';
   const dirs=[...new Set(TA.map(r=>r.store+'|'+r.to_store))];

@@ -18,6 +18,7 @@ from datetime import date, datetime, timezone
 
 import auth
 from .compute import KINDS, STORES, compute, is_watch, store as titan_store
+from .norms import display_norms
 from .incentives import DEFAULT_SCHEMES, KINDS as SCHEME_KINDS, STATUSES, TITAN_FLAGS, clean_scheme, evaluate, take_snapshot
 from .incentives import now_iso
 from .parse import parse as parse_file
@@ -137,7 +138,9 @@ def dashboard(user, conn):
     return {**d, "stock": [r for r in d["stock"] if r["store"] in names],
             "sales": [r for r in d["sales"] if r["store"] in names],
             "files": [f for f in d["files"] if f["store"] in names],
-            "matched": {k: v for k, v in d["matched"].items() if k in names}, "me": m}
+            "matched": {k: v for k, v in d["matched"].items() if k in names},
+            "norms": display_norms(kv_get(conn, "alignment"),
+                                   [(s["id"], s["name"]) for s in STORES if s["id"] in m["stores"]]), "me": m}
 
 
 # ---- uploads from the browser ------------------------------------------------------
