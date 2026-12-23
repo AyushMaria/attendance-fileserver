@@ -18,6 +18,7 @@ from datetime import date, datetime, timezone
 
 import auth
 from .compute import KINDS, STORES, compute, is_watch, store as titan_store
+from .alignment import repair
 from .norms import display_norms
 from .incentives import DEFAULT_SCHEMES, KINDS as SCHEME_KINDS, STATUSES, TITAN_FLAGS, clean_scheme, evaluate, take_snapshot
 from .incentives import now_iso
@@ -77,7 +78,7 @@ def read_all(conn):
 
 def load_reports(conn):
     """Every store's reports, with shelf ages from the weekly alignment report added as "ages"."""
-    return with_alignment_ages(read_all(conn), kv_get(conn, "alignment"))
+    return with_alignment_ages(read_all(conn), load_alignment(conn))
 
 
 def save_report(conn, store_id, kind, doc):
@@ -94,6 +95,10 @@ def kv_get(conn, key, fallback=None):
 def kv_set(conn, key, value):
     conn.execute("INSERT INTO stock_kv (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                  (key, json.dumps(value, ensure_ascii=False)))
+
+
+def load_alignment(conn):
+    return repair(kv_get(conn, "alignment"))
 
 
 def load_schemes(conn):
@@ -139,7 +144,7 @@ def dashboard(user, conn):
             "sales": [r for r in d["sales"] if r["store"] in names],
             "files": [f for f in d["files"] if f["store"] in names],
             "matched": {k: v for k, v in d["matched"].items() if k in names},
-            "norms": display_norms(kv_get(conn, "alignment"),
+            "norms": display_norms(load_alignment(conn),
                                    [(s["id"], s["name"]) for s in STORES if s["id"] in m["stores"]]), "me": m}
 
 

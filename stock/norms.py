@@ -1,4 +1,4 @@
-"""Display norms for the dashboard: how many designs Titan wants on show in each display group, and
+"""Display norms for the dashboard: how many watches Titan wants on show in each display group, and
 how many the store has, from the weekly alignment report. Figures are the report's own (in store plus
 on the way), as of its date, so they match what the ABM sees."""
 

@@ -1,8 +1,10 @@
 """Nikhil's weekly West 2 merchandise alignment report (.xlsb, about 13 MB, the whole region).
 
 Three sheets:
-  Alignment    per store and display group: Titan's display norm (how many designs should be on
-               show) and how many designs are in the store or on the way.
+  Alignment    per store and display group: Titan's display norm (how many watches should be on
+               show) and "Total SAS + SIT", the pieces in the store or on the way. Titan's own
+               align % is that total over the norm. Its other "SAS + SIT" column is measured
+               against the buffer, so it is not used.
   Buffers      every store's buffers, with each design's display group, Titan rank (Item Category),
                product status and shelf age. We keep a design -> (display group, rank, status) map
                for the region, and our stores' own rows, which give the dashboard its shelf ages.
@@ -96,10 +98,40 @@ def report_date(filename, fallback=None):
     return fallback or date.today().isoformat()
 
 
+def _set_have(g, have):
+    norm = g["norm"]
+    g.update(have=have, fill=round(min(have, norm) / norm, 3) if norm else None, gap=max(norm - have, 0))
+
+
+def recount(doc):
+    """Count a store's pieces in store and on the way per display group from its own item rows. This
+    equals Titan's "Total SAS + SIT" for every group (checked on the 15 Dec 2026 report)."""
+    rows = [r for r in doc.get("rows") or [] if r.get("dg")]
+    if not rows:
+        return False
+    pcs = {}
+    for r in rows:
+        pcs[r["dg"]] = pcs.get(r["dg"], 0) + r["site"] + r["transit"]
+    for g in doc.get("groups") or []:
+        _set_have(g, pcs.get(g["dg"], 0))
+    return True
+
+
+def repair(al):
+    """A report stored before Titan's total was read holds a design count, or zeros after Titan
+    renamed that column: recount it so nobody has to upload it again."""
+    if al and not al.get("pieces"):
+        for doc in (al.get("stores") or {}).values():
+            recount(doc)
+        al["pieces"] = True
+    return al
+
+
 def build(sheet_rows):
     """sheet_rows: {name: iterable of row lists}. Returns {stores: {id: {groups}}, skus: {key: [dg, rank, status]}}."""
     by_name = {_key(n): rows for n, rows in sheet_rows.items()}
     stores, skus = {}, {}
+    count_col = None
 
     align = by_name.get("ALIGNMENT")
     if align is not None:
@@ -109,7 +141,8 @@ def build(sheet_rows):
                 continue
             merch_col = next((k for k in idx if k.startswith("MERCHA")), None)
             norm = _n(_get(idx, r, "DISPLAYNORMS"))
-            have = _n(_get(idx, r, "SAS+SITCOUNT"))
+            count_col = next((k for k in ("TOTALSAS+SIT", "SAS+SITCOUNT") if k in idx), None)
+            have = _n(_get(idx, r, count_col)) if count_col else 0
             stores.setdefault(sid, {"groups": []})["groups"].append({
                 "dg": _s(_get(idx, r, "DISPLAYGROUP")), "norm": norm,
                 "merch": _n(_get(idx, r, merch_col)) if merch_col else 0,
@@ -150,7 +183,10 @@ def build(sheet_rows):
                     skus[k][1] = cat
             else:
                 skus[k] = ["", cat, ""]
-    return {"stores": stores, "skus": skus}
+    if not count_col:   # the total has been renamed again: the item rows give the same figure
+        for doc in stores.values():
+            recount(doc)
+    return {"stores": stores, "skus": skus, "pieces": True}
 
 
 def parse_alignment(data, filename=""):
@@ -163,6 +199,12 @@ def parse_alignment(data, filename=""):
     out = build(sheets)
     if not out["stores"]:
         return {"error": "None of our stores (WTAMW, WTLMW, FTAMW) are in this report."}
+    if not any(g["norm"] for d in out["stores"].values() for g in d["groups"]):
+        return {"error": "Couldn't read the display norms: the Alignment sheet's columns have changed. "
+                         "Nothing was replaced; the earlier report is still in use."}
+    if not any(r["site"] or r["buffer"] for d in out["stores"].values() for r in d.get("rows") or []):
+        return {"error": "Couldn't read our stores' stock and buffers: the Buffers sheet's columns have changed. "
+                         "Nothing was replaced; the earlier report is still in use."}
     out["date"] = report_date(filename)
     return out
 

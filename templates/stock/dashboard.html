@@ -52,7 +52,7 @@
     <ul>
       <li>Stock value is the closing stock report's total at UCP (MRP).</li>
       <li>Days on shelf come from Shelf Age in Nikhil's weekly alignment report (Buffers sheet), moved on by the days since that report, and matched to the closing stock by SKU. Titan's batch prefixes (like NM or NT) and trailing variant letters are ignored when matching.</li>
-      <li>Display norms are Titan's own figures in the alignment report's Alignment sheet: designs in store plus on the way, on the report's date. They don't move with the daily closing stock. "Missing watches" are designs in that group that Titan keeps a buffer for here, with none in store or on the way; discontinued ones are left out.</li>
+      <li>Display norms are Titan's own figures in the alignment report's Alignment sheet: pieces in store plus on the way (Total SAS + SIT), on the report's date. They don't move with the daily closing stock. "Missing watches" are designs in that group that Titan keeps a buffer for here, with none in store or on the way; discontinued ones are left out.</li>
       <li>Pieces Titan's report still shows in transit are counted as new (0 days).</li>
       <li>"Move to the other store" means over 180 days here, and rated Very Fast, Fast or Medium Seller for the other store in Titan's report.</li>
       <li>"Move now" means the other store has fewer pieces than Titan's buffer for it, counting its closing stock and pieces on the way; it suggests only enough to fill the buffer. "Move later" means it already has its buffer, or already has the piece when Titan gives no buffer.</li>
@@ -107,7 +107,7 @@ function group(rows,key){const m=new Map();for(const r of rows){const k=typeof k
 function table(el,head,rows,empty){
   el.innerHTML=rows.length?`<thead><tr>${head.map(h=>`<th class="${h.n?'n':''}">${h.t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${head[i].n?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>`:`<tbody><tr><td class="muted">${empty}</td></tr></tbody>`;
 }
-// Titan's display norm for each display group, against the designs in store and on the way.
+// Titan's display norm for each display group, against the pieces in store and on the way.
 let allNorms=false;
 const shortDate=s=>s?new Date(s+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'}):'';
 function drawNorms(){
@@ -118,8 +118,8 @@ function drawNorms(){
     $('#nSum').innerHTML='';$('#tNorms').innerHTML='';$('#nMore').hidden=$('#nOkWrap').hidden=true;return;
   }
   const days=Math.floor((Date.now()-new Date(N[0].date+'T00:00:00'))/864e5);
-  $('#nNote').innerHTML=`How many designs Titan wants on show in each display group, against what is in store or on the way. From the alignment report of ${esc(shortDate(N[0].date))}.${days>10?` <b class="nold">That report is ${days} days old, so upload the latest one on the Orders tab.</b>`:''}`;
-  $('#nSum').innerHTML=N.map(s=>`<div class="nsum"><b>${esc(s.store)}</b> ${s.below?`<span class="pill bad">${num(s.short)} designs short in ${s.below} group${s.below===1?'':'s'}</span>`:'<span class="pill ok">Every group at its norm</span>'} <span class="muted">${num(s.filled)} of ${num(s.norm)} filled (${Math.floor(s.filled*100/s.norm)}%)</span></div>`).join('');
+  $('#nNote').innerHTML=`How many watches Titan wants on show in each display group, against what is in store or on the way. From the alignment report of ${esc(shortDate(N[0].date))}.${days>10?` <b class="nold">That report is ${days} days old, so upload the latest one on the Orders tab.</b>`:''}`;
+  $('#nSum').innerHTML=N.map(s=>`<div class="nsum"><b>${esc(s.store)}</b> ${s.below?`<span class="pill bad">${num(s.short)} short in ${s.below} group${s.below===1?'':'s'}</span>`:'<span class="pill ok">Every group at its norm</span>'} <span class="muted">${num(s.filled)} of ${num(s.norm)} filled (${Math.floor(s.filled*100/s.norm)}%)</span></div>`).join('');
   const G=N.flatMap(s=>s.groups.map(g=>({...g,store:s.store})));
   const low=G.filter(g=>g.short).sort((a,b)=>b.short-a.short||a.have/a.norm-b.have/b.norm), top=allNorms?low:low.slice(0,15);
   const miss=g=>g.missing.length?`<details><summary class="note">${g.missing.length} missing watch${g.missing.length===1?'':'es'}</summary><div class="small">${g.missing.map(m=>esc(m.sku)+(m.rank?` <span class="muted">${esc(m.rank.toLowerCase())}</span>`:'')).join('<br>')}</div></details>`:'';

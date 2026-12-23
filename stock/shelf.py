@@ -74,7 +74,7 @@ def ensure(conn, svc):
         import json
         d = json.loads(row["doc"])
         record(log, row["store"], d.get("reportDate") or d.get("uploaded_at"), d.get("rows"))
-    al = svc.kv_get(conn, "alignment") or {}
+    al = svc.load_alignment(conn) or {}
     for store, s in (al.get("stores") or {}).items():
         record(log, store, al.get("date"), s.get("rows"))
     svc.kv_set(conn, "shelf_log", log)

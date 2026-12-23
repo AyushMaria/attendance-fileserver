@@ -203,14 +203,15 @@ def create(user, conn, store_id, filename, data):
 # 5: shelf age at the last sale; 6: average days on the shelf from the stock history;
 # 7: Titan's seller rating at each store; 8: judged on the ordering store alone;
 # 9: Slow and Very Slow ratings no longer flagged, only No Consumption and end of life;
-# 10: months sold in the last 12, and new designs ranked by their family and brand here).
-CHECKS = 10
+# 10: months sold in the last 12, and new designs ranked by their family and brand here;
+# 11: display groups counted in pieces, as Titan does, after its report renamed the count column).
+CHECKS = 11
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):
     """The app's pick and the comparison for a proposal, from today's reports."""
     svc = _svc()
-    alignment = svc.kv_get(conn, "alignment") or {}
+    alignment = svc.load_alignment(conn) or {}
     total, newer = on_order(conn, store_id, since=alignment.get("date"))
     reports = svc.read_all(conn)
     history.ensure(conn, svc, store_id)
@@ -278,7 +279,7 @@ def listing(user, conn):
             if r:
                 by_store.setdefault(o["store"], []).extend(r["lines"])
         track = [{"store": s, "store_name": _store_name(s), **results.summarize(ls)} for s, ls in by_store.items()]
-    al = svc.kv_get(conn, "alignment") or {}
+    al = svc.load_alignment(conn) or {}
     arrivals = [a for a in (svc.kv_get(conn, "arrivals") or []) if a["store"] in m["stores"] and a.get("status") == "open"]
     return {"me": m, "orders": out, "settings": cfg,
             "stores": [{"id": s["id"], "name": s["name"]} for s in STORES if s["id"] in m["stores"]],
@@ -483,7 +484,7 @@ def upload_alignment(user, conn, filename, data):
     a = parse_alignment(data, filename)
     if a.get("error"):
         return {"error": a["error"]}, 400
-    prev = svc.kv_get(conn, "alignment") or {}
+    prev = svc.load_alignment(conn) or {}
     if prev.get("date") and a["date"] < prev["date"]:
         return {"error": f"An older report than the one loaded ({prev['date']})."}, 400
     a.update({"uploaded_at": now_iso(), "by": user["display_name"], "filename": str(filename or "")[:120]})
