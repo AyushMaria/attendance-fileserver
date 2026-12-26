@@ -370,7 +370,7 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 11
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 12
 
 
 def test_history_on_every_line_and_end_of_life():
@@ -387,3 +387,27 @@ def test_history_on_every_line_and_end_of_life():
     assert e1["history"] == "restock" and e1["status"] == "EOL"   # judged on this store alone
     assert e1["flags"] == ["Titan: end of life (being discontinued)"]
     assert "E2" not in rows                       # EOL and not a proven seller here: the app leaves it
+
+
+def test_already_on_order_names_the_order(world, as_user, conn):  # noqa: F811
+    """The flag says which open orders hold the pieces, by proposal date, and drops them once received."""
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    raw = proposal([("NU1805NM01", "TI", 2, 9045, 1), ("TH1782756", "BR", 1, 15999, 1)])
+    first = post_proposal(mgr, raw).get_json()["id"]
+    owner.post(f"/stock/api/orders/{first}", json={"action": "approve", "mode": "manager"})
+    second = post_proposal(mgr, raw.replace(b",20261205,", b",20261212,").replace(b"260255358", b"260255999")).get_json()["id"]
+
+    def line(oid):
+        d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
+        return next(c for c in d["compare"] if c["sku"] == "NU1805NM01")
+    c = line(second)
+    assert "Already on order (1)" in c["flags"]
+    assert c["on_orders"] == [{"id": first, "date": "2026-12-05", "sent": None, "qty": 1}]
+
+    # Both open: a third proposal lists the two orders, oldest first, with the day the first was sent.
+    mgr.post(f"/stock/api/orders/{first}", json={"action": "sent"})
+    owner.post(f"/stock/api/orders/{second}", json={"action": "approve", "mode": "manager"})
+    third = post_proposal(mgr, raw.replace(b",20261205,", b",20261219,").replace(b"260255358", b"260256000")).get_json()["id"]
+    refs = line(third)["on_orders"]
+    assert [(r["id"], r["date"], r["qty"]) for r in refs] == [(first, "2026-12-05", 1), (second, "2026-12-12", 1)]
+    assert refs[0]["sent"] and refs[1]["sent"] is None

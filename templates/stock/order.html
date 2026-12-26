@@ -75,13 +75,19 @@ function why(c){
   if(r.length)return r.slice(0,2).join(' · ');
   return c.s90?`Sold ${n(c.s90)} here in 90 days`:"Manager's pick";
 }
+// A reason as shown: "Already on order" names each order by its proposal date, linked to it.
+function say(t,c){
+  const L=c.on_orders||[];
+  if(!/^(⚠ )?Already on order/.test(t)||!L.length)return esc(t);
+  return esc(t)+': '+L.map(o=>`<a class="oref" target="_blank" rel="noopener" href="{{ url_for('stock.orders_page') }}/${o.id}">order of ${day(o.date)}</a>${L.length>1?` (${n(o.qty)})`:''}, ${o.sent?`sent ${day(o.sent)}`:'approved, not sent yet'}`).join('; ');
+}
 function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
   const rest=all.filter(x=>!shown.includes(x.replace(/^(⚠ |App: )/,'')));
   const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.tag?`Titan status here: ${c.tag}`:'',c.age_at_sale!=null?`On the shelf ${n(c.age_at_sale)} days when it last sold here`:'',c.shelf_kind==='est'?'Avg days on shelf is an estimate until the stock history has 30 days of it on the shelf':'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
   const items=rest.concat(extra);
-  return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${esc(x)}</div>`).join('')}</details>`:'';
+  return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${say(x,c)}</div>`).join('')}</details>`:'';
 }
 const defQty=c=>pick[c.i]||c.manager||c.app||1;
 // Titan's seller rating at this store.
@@ -187,7 +193,7 @@ function line(c){
     <span class="r num">${c.transit?n(c.transit):'0'}</span>
     <span class="r num">${buf}</span>
     <span class="r num${disp!=null&&disp>=100?' full':''}">${disp!=null?disp+'%':''}</span>
-    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${esc(why(c))}</span>${more(c)}</div>
+    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${say(why(c),c)}</span>${more(c)}</div>
     <span class="r">${qty}</span></div>`;
 }
 

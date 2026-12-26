@@ -187,3 +187,4 @@
 .stk .nsum{margin:0 0 8px;font-size:14px}
 .stk .nshort,.stk .nold{color:var(--bad)}
 #tNorms details summary{cursor:pointer}
+.stk .oref{font-weight:700}

@@ -118,8 +118,9 @@ def _remaining(o):
 
 
 def on_order(conn, store_id, since=None):
-    """{sku key: pieces} still coming on approved and sent orders (optionally only those sent after `since`)."""
-    total, newer = {}, {}
+    """{sku key: pieces} still coming on approved and sent orders, the part sent after `since`, and
+    which orders they are in: {sku key: [{id, date, sent, qty}]}, dated by the proposal as in the list."""
+    total, newer, orders = {}, {}, {}
     for o in _open_orders(conn, store_id):
         d = o["doc"]
         sent = ((d.get("sent") or {}).get("at") or d.get("decision", {}).get("at") or o["created_at"])[:10]
@@ -130,9 +131,15 @@ def on_order(conn, store_id, since=None):
                 continue
             k = keys(ln["sku"])[0]
             total[k] = total.get(k, 0) + left
+            refs = orders.setdefault(k, [])
+            if left > 0:
+                if not refs or refs[-1]["id"] != o["id"]:
+                    refs.append({"id": o["id"], "date": d.get("quote_date") or o["created_at"][:10],
+                                 "sent": ((d.get("sent") or {}).get("at") or "")[:10] or None, "qty": 0})
+                refs[-1]["qty"] += left
             if since is None or sent > since:
                 newer[k] = newer.get(k, 0) + left
-    return total, newer
+    return total, newer, orders
 
 
 def _state(o, cfg):
@@ -204,15 +211,16 @@ def create(user, conn, store_id, filename, data):
 # 7: Titan's seller rating at each store; 8: judged on the ordering store alone;
 # 9: Slow and Very Slow ratings no longer flagged, only No Consumption and end of life;
 # 10: months sold in the last 12, and new designs ranked by their family and brand here;
-# 11: display groups counted in pieces, as Titan does, after its report renamed the count column).
-CHECKS = 11
+# 11: display groups counted in pieces, as Titan does, after its report renamed the count column;
+# 12: which orders an "already on order" watch is in).
+CHECKS = 12
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):
     """The app's pick and the comparison for a proposal, from today's reports."""
     svc = _svc()
     alignment = svc.load_alignment(conn) or {}
-    total, newer = on_order(conn, store_id, since=alignment.get("date"))
+    total, newer, orders = on_order(conn, store_id, since=alignment.get("date"))
     reports = svc.read_all(conn)
     history.ensure(conn, svc, store_id)
     spd, covered = history.speed(history.snapshots(conn, store_id),
@@ -221,6 +229,10 @@ def _evaluate(conn, store_id, lines, cfg, budget):
                     shelf_log=(shelf.ensure(conn, svc) or {}).get(store_id), speed=spd)
     picks, facts, _ = O.shortlist(lines, ctx, budget)
     rows = O.compare(lines, picks, facts, ctx)
+    for r in rows:
+        if r["on_order"]:
+            k = max(keys(r["sku"]), key=lambda k: total.get(k, 0))      # the key _on_order counted
+            r["on_orders"] = orders.get(k, [])
     sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
     basis = {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,
              "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"],
