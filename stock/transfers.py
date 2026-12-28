@@ -5,8 +5,8 @@ store" list, taken as it is), or when the store holds more than its own Titan bu
 a store where the design sells well and which is under its buffer, or has none at all. "later" lists
 old pieces that sell well at the other store, which already has enough.
 
-Pictures come from Titan's sites (stock/photo_import.py) or from staff, whose own photo wins: one JPEG
-per design, shared by every store, kept beside the database."""
+Pictures are added by staff, one at a time or many at once named by model number: one JPEG per design,
+shared by every store, kept beside the database."""
 
 import os
 import re
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import db
 
-from .compute import FAST, STORES, _n, _qty_index, _room, _rows, age_index, find, keys
+from .compute import FAST, STORES, _n, _qty_index, _room, _rows, age_index, find, is_watch, keys
 from .compute import compute
 
 MAX_PHOTO = 1_500_000
@@ -100,6 +100,32 @@ def page(user, conn, store_id):
 
 # ---- pictures ---------------------------------------------------------------------------------
 
+def pictures(user, conn, store_id=None):
+    """Every watch design in the chosen stores' closing stock: which have a picture, and which don't."""
+    from . import service as svc
+    m = svc.me(user, conn)
+    names = {s["id"]: s["name"] for s in STORES}
+    chosen = [store_id] if store_id in m["stores"] else m["stores"]
+    all_reports = svc.load_reports(conn)
+    pics = {r["key"] for r in conn.execute("SELECT key FROM stock_photos")}
+    move = {x["key"] for x in suggestions(all_reports) if x["when"] == "now"}
+    found, known = {}, set()
+    for s in m["stores"]:
+        for r in _rows(all_reports, s, "stock") or []:
+            k = clean_key(r.get("sku") or "")
+            if not k or not is_watch(r.get("brand_code"), r.get("brand")):
+                continue
+            known.add(k)
+            if s in chosen:
+                x = found.setdefault(k, {"key": k, "sku": r.get("sku"), "desc": r.get("desc") or "", "brand": r.get("brand") or "",
+                                         "stores": [], "move": k in move, "photo": k in pics})
+                if names[s] not in x["stores"]:
+                    x["stores"].append(names[s])
+    missing = sorted((x for x in found.values() if not x["photo"]), key=lambda x: (not x["move"], x["brand"], x["key"]))
+    return {"me": m, "store": store_id if store_id in m["stores"] else None, "total": len(found), "missing": missing,
+            "stores": [{"id": s, "name": names[s]} for s in m["stores"]],
+            "known": sorted(known), "have": sorted(known & pics)}
+
 def _file(db_path, key):
     return Path(db_path).resolve().parent / "watch_photos" / f"{key}.jpg"
 
@@ -121,30 +147,25 @@ def save_photo(user, conn, db_path, key, data):
         return {"error": "The picture is too large."}, 400
     if not (data[:3] == b"\xff\xd8\xff" and data.rstrip(b"\0")[-2:] == b"\xff\xd9"):
         return {"error": "That isn't a JPEG picture."}, 400
-    store_photo(conn, db_path, k, data, user["id"], "staff")
+    store_photo(conn, db_path, k, data, user["id"])
     db.audit(conn, user["id"], "stock.photo", k, {})
     conn.commit()
     v = conn.execute("SELECT version FROM stock_photos WHERE key=?", (k,)).fetchone()["version"]
     return {"ok": True, "key": k, "version": v}, 200
 
 
-def store_photo(conn, db_path, key, data, by, source):
-    """Keeps the picture. One fetched from Titan never replaces a picture that is already there."""
+def store_photo(conn, db_path, key, data, by):
     from . import service as svc
     conn.execute("BEGIN IMMEDIATE") if not conn.in_transaction else None
-    if source != "staff" and conn.execute("SELECT 1 FROM stock_photos WHERE key=?", (key,)).fetchone():
-        conn.rollback()
-        return False
     f = _file(db_path, key)
     f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(f".{source}{os.getpid()}.tmp")
+    tmp = f.with_suffix(f".{os.getpid()}.tmp")
     tmp.write_bytes(data)
     os.replace(tmp, f)
     conn.execute("INSERT INTO stock_photos (key, version, by_user, at, source) VALUES (?,1,?,?,?) ON CONFLICT(key) DO UPDATE "
                  "SET version=version+1, by_user=excluded.by_user, at=excluded.at, source=excluded.source",
-                 (key, by, svc.now_iso(), source))
+                 (key, by, svc.now_iso(), "staff"))
     conn.commit()
-    return True
 
 
 def photo_path(db_path, key):

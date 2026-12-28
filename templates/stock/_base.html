@@ -35,7 +35,7 @@ document.querySelectorAll('.stk input[type=file]:not([data-plain])').forEach(inp
   const many=inp.multiple;
   box.innerHTML=`<span class="dt">Drop ${many?'the files':'the file'} here</span><span class="ds">or click to choose${inp.accept?' ('+inp.accept.replaceAll(',',', ')+')':''}</span><span class="dn"></span>`;
   inp.parentNode.insertBefore(box,inp);box.appendChild(inp);
-  const show=()=>{box.querySelector('.dn').textContent=inp.files&&inp.files.length?[...inp.files].map(f=>f.name).join(', '):'';};
+  const show=()=>{box.querySelector('.dn').textContent=inp.files&&inp.files.length>6?`${inp.files.length} files`:inp.files&&inp.files.length?[...inp.files].map(f=>f.name).join(', '):'';};
   inp.addEventListener('change',show);
   ['dragenter','dragover'].forEach(ev=>box.addEventListener(ev,e=>{e.preventDefault();box.classList.add('over');}));
   ['dragleave','drop'].forEach(ev=>box.addEventListener(ev,e=>{e.preventDefault();box.classList.remove('over');}));

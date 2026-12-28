@@ -39,7 +39,6 @@ def create_app(overrides=None):
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
         WTF_CSRF_TIME_LIMIT=None,          # the token lives as long as the session
-        PHOTO_IMPORT=os.environ.get("PHOTO_IMPORT", "1") == "1",   # watch pictures from Titan's sites
         MAX_CONTENT_LENGTH=32 * 1024 * 1024,   # Titan sales reports can be large
         BOOTSTRAP_OWNER_USERNAME=os.environ.get("BOOTSTRAP_OWNER_USERNAME", "").strip(),
         BOOTSTRAP_OWNER_PASSWORD=os.environ.get("BOOTSTRAP_OWNER_PASSWORD", ""),

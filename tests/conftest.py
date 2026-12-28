@@ -37,7 +37,6 @@ def app(tmp_path, now):
     application = create_app({
         "TESTING": True,
         "DB_PATH": str(tmp_path / ".internal" / "attendance.db"),
-        "PHOTO_IMPORT": False,
         "SECRET_KEY": "test-secret",
         "SESSION_COOKIE_SECURE": False,
         "WTF_CSRF_ENABLED": False,

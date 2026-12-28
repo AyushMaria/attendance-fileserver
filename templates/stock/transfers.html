@@ -29,16 +29,16 @@
 {% if p.stores|length > 1 %}<div class="pills" style="margin-bottom:12px">{% for s in p.stores %}
   <a class="upick{{ ' on' if s.id == p.store }}" href="{{ url_for('stock.transfers_page', store=s.id) }}">{{ s.name }}</a>{% endfor %}</div>{% endif %}
 {% if not p.rated %}<div class="card"><p>This needs the weekly alignment report. Upload it on the Orders tab.</p></div>{% endif %}
-<p class="note" id="tget"{% if not fetching.running %} hidden{% endif %}>Getting pictures from Titan's website. They'll appear here as they come in.</p>
-{% if fetching.error and g.user.role == 'owner' and not fetching.running %}<p class="note">Pictures couldn't be fetched from Titan's website ({{ fetching.error }}). The portal will try again in a few hours.</p>{% endif %}
+{% if can_add %}<p class="note"><a href="{{ url_for('stock.pictures_page') }}">Add many pictures at once →</a></p>{% endif %}
 <div class="tjump"><a href="#ask"><b>{{ p.ask|length }}</b> to ask for</a><a href="#send"><b>{{ p.send|length }}</b> to send</a></div>
 {{ section('ask', p.store_name ~ ' can ask for', 'Sells well here and is short here, and the other store can spare it.', p.ask, p.ask_later, 'ask', 'Nothing to ask for right now.') }}
 {{ section('send', p.store_name ~ ' can send', 'Can be spared here, and sells well at a store that is short of it.', p.send, p.send_later, 'send', 'Nothing to send right now.') }}
-<p class="note">From the closing stock of {% for n, d in p.dates %}{{ n }} ({{ d or 'date unknown' }}){{ ', ' if not loop.last }}{% endfor %} and Titan's weekly alignment report. Check the watch is still there before sending it. Pictures are Titan's own, or taken by staff. Add your own photo if one is missing or wrong; it covers that model in every store.</p>
+<p class="note">From the closing stock of {% for n, d in p.dates %}{{ n }} ({{ d or 'date unknown' }}){{ ', ' if not loop.last }}{% endfor %} and Titan's weekly alignment report. Check the watch is still there before sending it. One picture covers every piece of a model, in all stores.</p>
 <input type="file" id="tfile" accept="image/*" data-plain hidden>
 <dialog id="tbig"><img alt=""><button type="button" class="small">Close</button></dialog>
 {% endblock %}
 {% block stock_scripts %}
+<script src="{{ url_for('static', filename='stock/photo.js') }}"></script>
 <script>
 const $=s=>document.querySelector(s), file=$('#tfile'), big=$('#tbig');
 let card=null;
@@ -52,26 +52,6 @@ function show(key,v){
   document.querySelectorAll('.tcard').forEach(c=>{if(c.dataset.key!==key)return;
     const b=document.createElement('button');b.type='button';b.className='tzoom';b.setAttribute('aria-label','Enlarge '+key);
     const i=document.createElement('img');i.alt=key;i.src=`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(key)}?v=${v}`;b.append(i);c.querySelector('.tpic').replaceChildren(b);});
-}
-async function more(){
-  try{
-    const j=await (await fetch("{{ url_for('stock.photo_list') }}",{credentials:'same-origin'})).json();
-    document.querySelectorAll('.tcard .tnone').forEach(n=>{const k=n.closest('.tcard').dataset.key;if(j.photos[k])show(k,j.photos[k]);});
-    if(!j.running){$('#tget').hidden=true;return;}
-  }catch{}
-  setTimeout(more,8000);
-}
-{% if fetching.running %}setTimeout(more,8000);{% endif %}
-// Shrunk on the phone before sending, which also drops where it was taken.
-async function shrink(f){
-  const url=URL.createObjectURL(f), img=new Image();
-  try{
-    img.src=url;await img.decode();
-    const k=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement('canvas');
-    c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
-    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
-    return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error()),'image/jpeg',.82));
-  }finally{URL.revokeObjectURL(url);}
 }
 file.onchange=async()=>{
   const f=file.files[0], key=card&&card.dataset.key;if(!f||!key)return;

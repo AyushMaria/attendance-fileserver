@@ -1,0 +1,61 @@
+{% extends "stock/_base.html" %}
+{% block title %}Watch pictures · Stock{% endblock %}
+{% block stock %}
+<h1>Watch pictures</h1>
+<p class="sub">{{ p.total - p.missing|length }} of {{ p.total }} watches in stock have a picture. <a href="{{ url_for('stock.transfers_page') }}">Back to Transfers</a></p>
+<div class="card"><h2>Add many at once</h2>
+  <p class="note" style="margin:0 0 10px">Choose or drop all the pictures together. Each file's name must include the model number, like <b>1805NM01.jpg</b> or <b>NU1805NM01.png</b>. If the pictures are in a zip file, unzip it first.</p>
+  <input type="file" id="many" accept="image/*" multiple>
+  <p><label style="font-weight:400"><input type="checkbox" id="over"> Replace pictures that are already there</label></p>
+  <div id="prog" hidden><div class="pbar"><i></i></div><p class="note" id="say" role="status"></p></div>
+  <div id="bad"></div>
+</div>
+{% if p.stores|length > 1 %}<div class="pills" style="margin-bottom:12px"><a class="upick{{ ' on' if not p.store }}" href="{{ url_for('stock.pictures_page') }}">All stores</a>{% for s in p.stores %}
+  <a class="upick{{ ' on' if s.id == p.store }}" href="{{ url_for('stock.pictures_page', store=s.id) }}">{{ s.name }}</a>{% endfor %}</div>{% endif %}
+<div class="card"><h2>No picture yet <span class="count">{{ p.missing|length }}</span></h2>
+{% if p.missing %}
+  <p class="note" style="margin:0 0 8px">Watches on the Transfers lists come first. "Find on Titan" opens that model on Titan's website: save its first picture without changing the file's name, do a few, then add them all above.</p>
+  <button type="button" class="sec small" id="list">Copy the list of model numbers</button>
+  {% for x in p.missing[:300] %}
+  <div class="pmiss"><div><b>{{ x.sku }}</b>{% if x.move %} <span class="pill warn">To transfer</span>{% endif %}<div class="small muted">{{ x.desc }} · {{ x.stores|join(', ') }}</div></div>
+    <a target="_blank" rel="noopener noreferrer" href="https://www.{{ 'fastrack.in' if 'FASTRACK' in x.brand|upper else 'titan.co.in' }}/search?q={{ x.key|urlencode }}">Find on Titan</a></div>
+  {% endfor %}
+  {% if p.missing|length > 300 %}<p class="note">Showing the first 300. The copied list has all {{ p.missing|length }}.</p>{% endif %}
+{% else %}<p>Every watch in stock has a picture.</p>{% endif %}
+</div>
+{% endblock %}
+{% block stock_scripts %}
+<script src="{{ url_for('static', filename='stock/photo.js') }}"></script>
+<script>
+const KNOWN=new Set({{ p.known|tojson }}), HAVE=new Set({{ p.have|tojson }}), MISSING={{ p.missing|map(attribute='sku')|list|tojson }};
+const $=s=>document.querySelector(s), esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('#many').onchange=async e=>{
+  const files=[...e.target.files];if(!files.length)return;
+  const best=new Map(), lost=[], failed=[];let kept=0;
+  for(const f of files){
+    const k=modelOf(f.name,KNOWN);
+    if(!k){lost.push(f.name);continue;}
+    if(HAVE.has(k)&&!$('#over').checked){kept++;continue;}
+    const b=best.get(k);if(!b||pictureNo(f.name)<pictureNo(b.name))best.set(k,f);
+  }
+  $('#many').disabled=true;$('#prog').hidden=false;$('#bad').innerHTML='';
+  let done=0,saved=0;
+  for(const [k,f] of best){
+    $('#say').textContent=`Saving ${done+1} of ${best.size}…`;
+    try{
+      const blob=await shrink(f);
+      const r=await fetch(`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(k)}`,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':CSRF,'Content-Type':'image/jpeg'},body:blob});
+      const j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw new Error(j.error||'not saved');
+      HAVE.add(k);saved++;
+    }catch(x){failed.push(f.name+(x.message&&x.message!=='not saved'?`: ${x.message}`:''));}
+    done++;$('#prog i').style.width=(100*done/best.size)+'%';
+  }
+  const none=n=>n===1?'1 watch':`${n} watches`;
+  $('#say').innerHTML=`<b>${none(saved)} now ${saved===1?'has':'have'} a picture.</b>${kept?` ${kept} skipped: already had one.`:''} <a href="">Refresh the list</a>`;
+  const box=(t,l)=>l.length?`<details open><summary><b>${t} (${l.length})</b></summary><div class="small">${l.slice(0,200).map(esc).join('<br>')}</div></details>`:'';
+  $('#bad').innerHTML=box("Name doesn't match a watch in stock",lost)+box("Couldn't be saved",failed);
+  $('#many').disabled=false;$('#many').value='';
+};
+if($('#list'))$('#list').onclick=async e=>{const b=e.currentTarget;try{await navigator.clipboard.writeText(MISSING.join('\n'));b.textContent=`Copied ${MISSING.length} model numbers`;}catch{b.textContent="Couldn't copy on this phone";}};
+</script>
+{% endblock %}

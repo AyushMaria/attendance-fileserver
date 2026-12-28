@@ -11,7 +11,7 @@ from flask import Blueprint, Response, abort, current_app, flash, g, jsonify, re
 import auth
 import clock
 import db
-from stock import coverage, photo_import, transfers
+from stock import coverage, transfers
 from stock import order_service as osvc
 from stock import service as svc
 from stock.compute import STORES
@@ -259,18 +259,17 @@ def transfers_page():
     p = transfers.page(g.user, db.get_db(), request.args.get("store"))
     if not p:
         abort(404)
-    photo_import.start(current_app, db.get_db())
-    return render_template("stock/transfers.html", stk=p["me"], p=p, can_add=g.user["role"] in ("owner", "manager"),
-                           fetching=photo_import.status(db.get_db()))
+    return render_template("stock/transfers.html", stk=p["me"], p=p, can_add=g.user["role"] in ("owner", "manager"))
 
 
-@bp.get("/transfers/photos")
+@bp.get("/pictures")
 @stock_access
-def photo_list():
-    """Pictures held so far, so the page can show new ones as they come in."""
-    conn = db.get_db()
-    return jsonify(photos={r["key"]: r["version"] for r in conn.execute("SELECT key, version FROM stock_photos")},
-                   running=photo_import.status(conn)["running"])
+def pictures_page():
+    """Add many watch pictures at once, matched by model number, and see which watches have none."""
+    if g.user["role"] not in ("owner", "manager"):
+        abort(404)
+    p = transfers.pictures(g.user, db.get_db(), request.args.get("store"))
+    return render_template("stock/pictures.html", stk=p["me"], p=p)
 
 
 @bp.get("/transfers/photo/<key>")

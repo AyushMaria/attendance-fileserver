@@ -67,3 +67,17 @@ def test_pictures(world, as_user, conn):  # noqa: F811
     assert post(mall, "/stock/transfers/photo/..%2Fsecret_key", JPG).status_code == 404
     assert post(as_user(world["omkar"]), url, JPG).status_code == 403                  # view only
     assert as_user(world["cro"]).get(url).status_code == 404
+
+
+def test_pictures_page(world, as_user, conn):  # noqa: F811
+    seed(as_user, world, conn)
+    upload(as_user(world["owner"]), "nirala", "stock", [item("NU3333NM01", 1), {**item("GIFTBOX01", 5), "brand": "PACKAGING"}], reportDate="2026-12-03")
+    mall = as_user(world["mall_mgr"])
+    mall.post("/stock/transfers/photo/1111NM01", data=JPG, content_type="image/jpeg")
+    page = mall.get("/stock/pictures").get_data(as_text=True)
+    assert "1 of 3 watches in stock have a picture" in page and "NU2222NM01" in page
+    assert "search?q=2222NM01" in page and "search?q=1111NM01" not in page
+    nir = as_user(world["nirala_mgr"]).get("/stock/pictures").get_data(as_text=True)
+    assert "NU3333NM01" in nir and "NU2222NM01" not in nir and "GIFTBOX01" not in nir
+    assert as_user(world["omkar"]).get("/stock/pictures").status_code == 404            # view only
+    assert "/stock/pictures" in mall.get("/stock/transfers").get_data(as_text=True)

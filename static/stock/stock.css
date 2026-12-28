@@ -227,3 +227,7 @@
 #tbig{border:0;border-radius:12px;padding:12px;max-width:min(94vw,720px);text-align:center}
 #tbig img{display:block;max-width:100%;max-height:78vh;margin:0 auto 10px}
 #tbig::backdrop{background:rgba(0,0,0,.6)}
+/* Many pictures at once */
+.stk .pbar{height:8px;border-radius:4px;background:#e6e9ee;overflow:hidden;margin:10px 0}.stk .pbar i{display:block;height:100%;width:0;background:#1d6b35}
+.stk .pmiss{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.stk .pmiss>div{min-width:0;overflow-wrap:anywhere}.stk .pmiss>a{flex:none;font-size:13px}
