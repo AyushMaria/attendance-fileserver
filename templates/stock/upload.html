@@ -43,6 +43,7 @@ const STORES={{ stores|tojson }};
 const NAMES={stock:'Closing stock',sales:'CRO-wise sales'};
 let store=STORES.length===1?STORES[0].id:'';
 let parsed={};
+const CODES={{ codes|tojson }};      // store code → {id, name}, of the stores this person sees; the server checks them all
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const when=iso=>iso?new Date(iso).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'Not yet';
@@ -58,7 +59,9 @@ function recheck(){
     const p=parsed[k], el=slot(k);
     if(!p){el.innerHTML='';continue;}
     let warn='';
-    if(s&&s.code&&p.storeCode&&p.storeCode.toUpperCase()!==s.code) warn=`<div class="err">This file is for store ${esc(p.storeCode)}, not ${esc(s.name)}.</div>`;
+    const own=CODES[(p.storeCode||'').toUpperCase()];
+    if(s&&own&&own.id!==s.id) warn=`<div class="err">This is ${esc(own.name)}'s file, not ${esc(s.name)}'s. It won't be accepted here.</div>`;
+    else if(s&&s.code&&p.storeCode&&p.storeCode.toUpperCase()!==s.code) warn=`<div class="err">This file is for store ${esc(p.storeCode)}, not ${esc(s.name)}.</div>`;
     el.innerHTML=`<div>${esc(p.file)}: ${p.rows.length.toLocaleString('en-IN')} rows${p.reportDate?', dated '+esc(p.reportDate):''}</div>${warn}${p.done?`<div class="${p.ok?'okmsg':'err'}">${esc(p.done)}</div>`:''}`;
   }
   $('#go').disabled=!store||!Object.values(parsed).some(p=>!p.ok);

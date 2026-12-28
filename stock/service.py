@@ -163,6 +163,9 @@ def upload(user, conn, body):
     if len(rows) > MAX_ROWS:
         return {"error": "The file is too large."}, 400
     sc = str(body.get("storeCode") or "").upper()
+    theirs = next((x for x in STORES if x["code"] and x["code"] == sc and x["id"] != store_id), None)
+    if theirs:                      # also when this store's own code isn't on record (Fastrack)
+        return {"error": f"This is {theirs['name']}'s file ({sc}), not {s['name']}'s. Nothing was saved."}, 400
     if s["code"] and sc and sc != s["code"]:
         return {"error": f"This report is for store {sc}, not {s['name']} ({s['code']})."}, 400
     doc = {"kind": kind, "store": store_id, "storeCode": sc, "filename": str(body.get("filename") or "")[:120],
@@ -171,6 +174,10 @@ def upload(user, conn, body):
            "rows": slim(kind, rows)}
     file_rows = len(doc["rows"])
     doc["file_hash"] = rows_hash(doc["rows"])
+    if not sc and user["role"] != "owner":       # no store code in the file: is it another store's latest?
+        for x in STORES:
+            if x["id"] != store_id and (read_report(conn, x["id"], kind) or {}).get("file_hash") == doc["file_hash"]:
+                return {"error": f"This is the same file already uploaded for {x['name']}, so it wasn't saved for {s['name']}."}, 400
     if kind == "sales":
         _add_to_history(conn, store_id, doc)
     doc["hash"] = rows_hash(doc["rows"])

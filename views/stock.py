@@ -92,7 +92,8 @@ def upload_page():
     if not m["can_upload"]:
         abort(404)
     stores = [s for s in STORES if s["id"] in m["stores"]]
-    return render_template("stock/upload.html", stk=m, stores=stores)
+    return render_template("stock/upload.html", stk=m, stores=stores,
+                           codes={s["code"]: {"id": s["id"], "name": s["name"]} for s in stores if s["code"]})
 
 
 @bp.get("/incentives")

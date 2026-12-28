@@ -87,7 +87,7 @@ def test_upload_page_lists_only_own_stores(world, as_user):
 def test_uploads_respect_stores(world, as_user, conn):
     mgr = as_user(world["mall_mgr"])
     assert upload(mgr, "mall", "stock", STOCK_ROWS).status_code == 200
-    assert upload(mgr, "fastrack", "stock", STOCK_ROWS).status_code == 200
+    assert upload(mgr, "fastrack", "stock", STOCK_ROWS[:1]).status_code == 200
     assert upload(mgr, "nirala", "stock", STOCK_ROWS).status_code == 403
     assert upload(as_user(world["omkar"]), "mall", "stock", STOCK_ROWS).status_code == 403
     assert upload(mgr, "mall", "stock", STOCK_ROWS, storeCode="WTLMW").status_code == 400   # Nirala's file
@@ -287,3 +287,18 @@ def test_sales_history_trims_past_25_months():
     from stock.reports import merge_sales
     rows, h = merge_sales([_sale("OLD", "2024-01-01"), _sale("A1", "2025-06-01")], [_sale("B1", "2026-12-08")])
     assert [r["sku"] for r in rows] == ["A1", "B1"] and h["from"] == "2025-06-01"
+
+
+def test_another_stores_file_is_refused_for_fastrack_too(world, as_user, conn):
+    mgr = as_user(world["mall_mgr"])
+    assert upload(mgr, "mall", "stock", STOCK_ROWS, storeCode="WTAMW").status_code == 200
+    r = upload(mgr, "fastrack", "stock", STOCK_ROWS, storeCode="WTAMW")
+    assert r.status_code == 400 and "Titan Mall's file" in r.get_json()["error"]
+    # The same file with no store code in it is recognised by its contents.
+    assert "same file" in upload(mgr, "fastrack", "stock", STOCK_ROWS).get_json()["error"]
+    assert conn.execute("SELECT COUNT(*) FROM stock_reports WHERE store='fastrack'").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE target='fastrack:stock'").fetchone()[0] == 0
+    # Fastrack's own file, under its own code, still goes in.
+    own = [{**STOCK_ROWS[0], "qty": 9}]
+    assert upload(mgr, "fastrack", "stock", own, storeCode="FTAMW").status_code == 200
+    assert '"WTAMW"' in mgr.get("/stock/upload").get_data(as_text=True)
