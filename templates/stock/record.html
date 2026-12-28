@@ -1,0 +1,87 @@
+{% extends "stock/_base.html" %}
+{% block title %}Upload record · Stock{% endblock %}
+{% macro cell(c, kind) %}
+{%- set word = 'Stock' if kind == 'stock' else 'Sales' -%}
+{%- set s = c.state -%}
+{%- set up = c.up -%}
+<div class="uc u-{{ s }}">
+  <b>{{ word }}</b>
+  <span>{% if s == 'ok' %}{% if kind == 'sales' and c.count == 0 %}In, no sales{% else %}In{% endif %}
+  {%- elif s == 'late' %}In late
+  {%- elif s == 'missing' %}Missing
+  {%- elif s == 'old' %}Old file
+  {%- elif s == 'wrong' %}Wrong file
+  {%- elif s == 'due' %}Due today
+  {%- elif s == 'excused' %}Not needed
+  {%- else %}Tomorrow{% endif %}</span>
+  {%- if up and kind == 'stock' %}<small>{{ up.who }} · {{ up.at.strftime('%-d %b, ' if s == 'late' else '') }}{{ up.at.strftime('%-I:%M %p')|lower }}</small>{% endif %}
+  {%- if s == 'excused' and c.mark.note %}<small>{{ c.mark.note }}</small>{% endif %}
+</div>
+{% endmacro %}
+{% block stock %}
+<h1>Upload record</h1>
+<p class="sub">Which days' reports are in the portal and which are missing.</p>
+
+<div class="pills" style="margin-bottom:12px">
+  {% for n, t in [(7, '7 days'), (14, '2 weeks'), (31, 'Month'), (62, '2 months')] %}
+  <a class="upick{{ ' on' if days == n }}" href="{{ url_for('stock.record_page', days=n) }}">{{ t }}</a>{% endfor %}
+</div>
+
+<div class="usum">
+{% for s in rec.stores %}
+  <div class="card"><div class="muted small">{{ s.name }}</div>
+    <div class="ubig {{ 'bad' if s.missing else 'ok' }}">{{ s.missing or 'All in' }}{% if s.missing %} <span>missing</span>{% endif %}</div>
+    {% if s.who and people %}<div class="small muted">Usually uploaded by {{ s.who }}</div>{% endif %}</div>
+{% endfor %}
+</div>
+
+<div class="card"><h2>What's missing</h2>
+{% if rec.missing|selectattr('kind', 'equalto', 'sales')|list %}<p class="note" style="margin:0 0 6px">Missing <b>sales</b> can still be fixed: upload one CRO-wise sales report that covers those days.</p>{% endif %}
+{% for day, items in rec.missing|groupby('day')|reverse %}
+  <div class="umiss">
+    <div class="ud"><b>{{ day.strftime('%-d %b') }}</b><span>{{ day.strftime('%a') }}</span></div>
+    <div class="uw">
+    {% for b in items %}
+      <details class="ui"><summary><b>{{ b.store_name }}</b>: {{ b.label|lower if b.kind == 'stock' else 'CRO-wise sales' }}
+        {%- if b.state == 'old' %} <span class="pill">old file</span>{% elif b.state == 'wrong' %} <span class="pill">{{ b.copy_name }}'s file</span>{% endif %}
+        {%- if b.att %}<span class="small muted"> · {{ b.who }} was {{ b.att }}</span>{% endif %}</summary>
+        <div class="small muted">
+        {%- if b.state == 'old' %}An old file was uploaded{% if b.up.to %}, dated {{ b.up.to.strftime('%-d %b') }}{% endif %}.
+        {%- elif b.state == 'wrong' %}{{ b.up.who }} uploaded {{ b.copy_name }}'s file here on {{ b.up.at.strftime('%-d %b, %-I:%M %p') }}.
+        {%- elif b.kind == 'sales' %}No sales for this day in the portal.
+        {%- else %}Nothing uploaded for this day.{% endif %}{% if b.due %} Due {{ b.due.strftime('%-d %b') }}.{% endif %}</div>
+        {% if g.user.role == 'owner' %}
+        <form method="post" action="{{ url_for('stock.record_mark', days=days) }}" class="umark">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="store" value="{{ b.store }}">
+          <input type="hidden" name="kind" value="{{ b.kind }}"><input type="hidden" name="day" value="{{ b.day.isoformat() }}">
+          <input type="text" name="note" maxlength="120" placeholder="Reason, e.g. store closed" aria-label="Reason">
+          <button type="submit" class="small">Not needed that day</button></form>
+        {% endif %}</details>
+    {% endfor %}
+    </div>
+  </div>
+{% else %}
+  <p class="note">Nothing missing in these {{ days }} days.</p>
+{% endfor %}
+</div>
+
+<div class="card"><h2>Day by day</h2>
+  <div class="ugrid" style="--n:{{ rec.stores|length }}">
+    <div class="uh"></div>{% for s in rec.stores %}<div class="uh">{{ s.name }}</div>{% endfor %}
+    {% for r in rec.days %}
+    <div class="ud"><b>{{ r.day.strftime('%-d %b') }}</b><span>{{ r.day.strftime('%a') }}</span></div>
+    {% for s in rec.stores %}<div class="ucell">
+      {% for k in ('stock', 'sales') %}{% set c = r.cells.get((s.id, k)) %}{% if c %}{{ cell(c, k) }}
+        {% if c.state == 'excused' and g.user.role == 'owner' %}<form method="post" action="{{ url_for('stock.record_mark', days=days) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="store" value="{{ s.id }}"><input type="hidden" name="kind" value="{{ k }}">
+          <input type="hidden" name="day" value="{{ r.day.isoformat() }}"><input type="hidden" name="undo" value="1"><button class="link" type="submit">Undo</button></form>{% endif %}
+      {% endif %}{% endfor %}</div>{% endfor %}
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card"><h2>Weekly alignment report</h2>
+  <p>{% if rec.alignment %}The latest is dated <b>{{ rec.alignment.date.strftime('%-d %b %Y') }}</b>, {{ rec.alignment.age }} day{{ '' if rec.alignment.age == 1 else 's' }} old.{% if rec.alignment.age > 10 %} <span class="pill bad">A newer one is due</span>{% endif %}{% else %}Not uploaded yet.{% endif %}</p></div>
+
+<p class="note"><b>Closing stock</b> is due every day. "In late" means that day's report was uploaded on a later day. <b>CRO-wise sales</b> are due the next day, and show the day the sales were made, whichever day the file was uploaded. A missed closing stock can't be recovered later; missed sales can. Days are counted from each store's first upload here.</p>
+{% endblock %}

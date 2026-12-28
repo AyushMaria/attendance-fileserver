@@ -1,15 +1,17 @@
 """The Stock section: Titan stock health inside the attendance portal.
 
-Pages: /stock (dashboard), /stock/upload, /stock/incentives, /stock/orders.
+Pages: /stock (dashboard), /stock/upload, /stock/record (missing uploads), /stock/incentives, /stock/orders.
 The pages fetch their data from /stock/api/... as JSON, with the signed-in
 session (and the CSRF token for changes). Who may see what is in stock/service.py."""
 
 import functools
 
-from flask import Blueprint, Response, abort, g, jsonify, render_template, request
+from flask import Blueprint, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for
 
 import auth
+import clock
 import db
+from stock import coverage
 from stock import order_service as osvc
 from stock import service as svc
 from stock.compute import STORES
@@ -50,7 +52,37 @@ def reply(result, audit=None):
 @stock_access
 def dashboard():
     conn = db.get_db()
-    return render_template("stock/dashboard.html", stk=svc.me(g.user, conn), pending=osvc.pending_info(g.user, conn))
+    m = svc.me(g.user, conn)
+    gaps = coverage.record(conn, m["stores"], clock.now_local(), 7)["missing"]
+    return render_template("stock/dashboard.html", stk=m, pending=osvc.pending_info(g.user, conn), gaps=gaps)
+
+
+@bp.get("/record")
+@stock_access
+def record_page():
+    """Which days' reports are missing, for the stores this person sees."""
+    conn = db.get_db()
+    m = svc.me(g.user, conn)
+    people = m["role"] in ("owner", "admin")         # who missed it, and whether they were at work
+    days = _days(request.args.get("days"))
+    return render_template("stock/record.html", stk=m, days=days, people=people,
+                           rec=coverage.record(conn, m["stores"], clock.now_local(), days, attendance=people))
+
+
+def _days(text):
+    return int(text) if text in ("7", "14", "31", "62") else 14
+
+
+@bp.post("/record")
+@stock_access
+def record_mark():
+    if g.user["role"] != "owner":
+        abort(404)
+    conn = db.get_db()
+    err = coverage.mark(g.user, conn, request.form)
+    conn.commit()
+    flash(err or ("Undone." if request.form.get("undo") else "Marked as not needed."), "error" if err else "ok")
+    return redirect(url_for("stock.record_page", days=_days(request.args.get("days"))))
 
 
 @bp.get("/upload")
@@ -107,7 +139,8 @@ def api_upload():
     res = svc.upload(g.user, db.get_db(), body)
     b = res[0]
     return reply(res, ("stock.upload", f"{(body or {}).get('store')}:{(body or {}).get('kind')}",
-                       {"rows": b.get("rows"), "file": (body or {}).get("filename", "")[:80]}))
+                       {"rows": b.get("rows"), "file": (body or {}).get("filename", "")[:80],
+                        "covers": str((body or {}).get("reportDate") or "")[:40]}))
 
 
 @bp.get("/api/upload")

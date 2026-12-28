@@ -7,6 +7,7 @@
     <p id="lede" class="muted" style="font-size:15px;margin:6px 0 0"></p>
   </div>
   {% if pending %}<a class="card banner{% if pending.overdue %} overdue{% endif %}" href="{{ url_for('stock.orders_page') }}"><b>{{ pending.count }} watch order{{ 's' if pending.count != 1 }} waiting for your approval</b><span>{% if pending.overdue %}One has waited over a day. {% endif %}Review →</span></a>{% endif %}
+  {% if gaps %}<a class="card banner" href="{{ url_for('stock.record_page') }}"><b>{{ gaps|length }} report{{ 's' if gaps|length != 1 }} missing in the last 7 days</b><span>{% for b in gaps[:2] %}{{ b.day.strftime('%-d %b') }} {{ b.label|lower if b.kind == 'stock' else 'sales' }}, {{ b.store_name }}{{ '; ' if not loop.last }}{% endfor %}{% if gaps|length > 2 %}…{% endif %} See all →</span></a>{% endif %}
   <div class="card emptystate" id="empty" hidden>
     <h2>No stock reports yet</h2>
     <p>The dashboard fills in once a store's <b>closing stock</b> report is in. Add the <b>CRO-wise sales</b> report for the salesperson table, and the weekly <b>alignment report</b> (on the Orders tab) for shelf ages and transfer suggestions.</p>

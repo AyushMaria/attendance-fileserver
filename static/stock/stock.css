@@ -189,3 +189,23 @@
 #tNorms details summary{cursor:pointer}
 .stk .oref{font-weight:700}
 .stk .tchip.t-wait{background:#fde8e6;color:#a32020}
+/* Upload record */
+.stk .upick{font-size:13px;padding:5px 12px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:var(--navy);text-decoration:none}
+.stk .upick.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.stk .usum{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:10px;margin-bottom:12px}
+.stk .usum .card{margin:0;padding:12px}
+.stk .ubig{font-size:22px;font-weight:700}.stk .ubig span{font-size:13px;font-weight:500}
+.stk .ubig.bad{color:#a32020}.stk .ubig.ok{color:#1d6b35}
+.stk .umiss{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.stk .umiss:first-of-type{border-top:0}
+.stk .umiss .uw{flex:1;min-width:0}.stk .ui{padding:3px 0}.stk .ui summary{cursor:pointer}
+.stk .umiss .ud b{color:#a32020}
+.stk .ud{width:52px;flex:none}.stk .ud b,.stk .ud span{display:block}.stk .ud span{font-size:12px;color:var(--muted)}
+.stk .umark{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0}.stk .umark input[type=text]{flex:1 1 150px;min-width:0}
+.stk .ugrid{display:grid;grid-template-columns:52px repeat(var(--n),minmax(0,1fr));gap:8px 6px;align-items:start}
+.stk .uh{font-size:12px;font-weight:600;color:var(--muted)}
+.stk .ucell{display:grid;gap:4px;min-width:0}
+.stk .uc{border-radius:6px;padding:4px 7px;font-size:12px;line-height:1.35;overflow-wrap:anywhere;background:#f2f3f5;color:#4b525e}
+.stk .uc b{font-weight:600}.stk .uc small{display:block;font-size:11px;opacity:.85}
+.stk .uc.u-ok{background:#e5f4ea;color:#1d6b35}.stk .uc.u-late{background:#fdf1d8;color:#7a4a00}
+.stk .uc.u-missing,.stk .uc.u-old,.stk .uc.u-wrong{background:#c0392b;color:#fff}

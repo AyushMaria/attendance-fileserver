@@ -165,6 +165,11 @@ def describe(r, d, n):
     if a == "stock.upload":
         store, _, kind = t.partition(":")
         return f"{who} uploaded the {KIND_WORDS.get(kind, kind)} report for {n.store(store) or store}"
+    if a == "stock.upload_mark":
+        store, _, rest = t.partition(":")
+        kind, _, day = rest.partition(":")
+        what = f"the {KIND_WORDS.get(kind, kind)} report for {n.store(store) or store} on {day}"
+        return f"{who} took back that {what} wasn't needed" if d.get("undo") else f"{who} marked {what} as not needed"
     if a == "stock.remove":
         store, _, kind = t.partition(":")
         return f"{who} removed the {KIND_WORDS.get(kind, kind)} report for {n.store(store) or store}"
