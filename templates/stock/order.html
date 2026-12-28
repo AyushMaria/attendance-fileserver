@@ -75,12 +75,20 @@ function why(c){
   if(r.length)return r.slice(0,2).join(' · ');
   return c.s90?`Sold ${n(c.s90)} here in 90 days`:"Manager's pick";
 }
-// A reason as shown: "Already on order" names each order by its proposal date, linked to it.
-function say(t,c){
-  const L=c.on_orders||[];
-  if(!/^(⚠ )?Already on order/.test(t)||!L.length)return esc(t);
-  return esc(t)+': '+L.map(o=>`<a class="oref" target="_blank" rel="noopener" href="{{ url_for('stock.orders_page') }}/${o.id}">order of ${day(o.date)}</a>${L.length>1?` (${n(o.qty)})`:''}, ${o.sent?`sent ${day(o.sent)}`:'approved, not sent yet'}`).join('; ');
+// Orders holding this watch, by proposal date and linked, with whether the pieces have come in.
+const oref=o=>`<a class="oref" target="_blank" rel="noopener" href="{{ url_for('stock.orders_page') }}/${o.id}">order of ${day(o.date)}</a>`;
+function came(o){
+  if(!o.left)return `<span class="tchip t-fast">Received${o.received_on?' '+day(o.received_on):''}</span>`;
+  if(o.received)return `<span class="tchip t-slow">${n(o.received)} of ${n(o.ordered)} received, ${n(o.left)} still to come</span>`;
+  return `<span class="tchip ${o.sent?'t-wait':'t-none'}">Not received${o.sent?'':': not sent to Titan yet'}</span>`;
 }
+function say(t,c){
+  const L=(c.on_orders||[]).filter(o=>o.left);
+  if(!/^(⚠ )?Already on order/.test(t)||!L.length)return esc(t);
+  return esc(t)+L.map(o=>`<div>${oref(o)}${o.sent?`, sent ${day(o.sent)}`:''}<br>${came(o)}</div>`).join('');
+}
+// Ordered lately and already in: no longer "on order", but worth knowing before ordering again.
+const gotIt=c=>(c.on_orders||[]).filter(o=>!o.left).map(o=>`<div class="small">${n(o.ordered)} pc${o.ordered==1?'':'s'} from ${oref(o)}<br>${came(o)}</div>`).join('');
 function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
@@ -193,7 +201,7 @@ function line(c){
     <span class="r num">${c.transit?n(c.transit):'0'}</span>
     <span class="r num">${buf}</span>
     <span class="r num${disp!=null&&disp>=100?' full':''}">${disp!=null?disp+'%':''}</span>
-    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${say(why(c),c)}</span>${more(c)}</div>
+    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${say(why(c),c)}</span>${gotIt(c)}${more(c)}</div>
     <span class="r">${qty}</span></div>`;
 }
 

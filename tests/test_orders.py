@@ -370,7 +370,7 @@ def test_a_pending_order_from_before_is_checked_again(world, as_user, conn):  # 
     d = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
     th = next(c for c in d["compare"] if c["sku"] == "TH1782756")
     assert th["history"] == "new" and th["flags"] == [] and th["notes"][0].startswith("New to this store")
-    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 12
+    assert json.loads(conn.execute("SELECT doc FROM stock_orders WHERE id=?", (oid,)).fetchone()[0])["checks"] == 13
 
 
 def test_history_on_every_line_and_end_of_life():
@@ -402,12 +402,48 @@ def test_already_on_order_names_the_order(world, as_user, conn):  # noqa: F811
         return next(c for c in d["compare"] if c["sku"] == "NU1805NM01")
     c = line(second)
     assert "Already on order (1)" in c["flags"]
-    assert c["on_orders"] == [{"id": first, "date": "2026-12-05", "sent": None, "qty": 1}]
+    assert c["on_orders"] == [{"id": first, "date": "2026-12-05", "sent": None, "ordered": 1, "received": 0,
+                               "left": 1, "received_on": None}]
 
     # Both open: a third proposal lists the two orders, oldest first, with the day the first was sent.
     mgr.post(f"/stock/api/orders/{first}", json={"action": "sent"})
     owner.post(f"/stock/api/orders/{second}", json={"action": "approve", "mode": "manager"})
     third = post_proposal(mgr, raw.replace(b",20261205,", b",20261219,").replace(b"260255358", b"260256000")).get_json()["id"]
     refs = line(third)["on_orders"]
-    assert [(r["id"], r["date"], r["qty"]) for r in refs] == [(first, "2026-12-05", 1), (second, "2026-12-12", 1)]
+    assert [(r["id"], r["date"], r["left"]) for r in refs] == [(first, "2026-12-05", 1), (second, "2026-12-12", 1)]
     assert refs[0]["sent"] and refs[1]["sent"] is None
+
+
+def test_on_order_follows_what_was_received(world, as_user, conn):  # noqa: F811
+    """A waiting order is brought up to date as another order's pieces come in."""
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    raw = proposal([("NU1805NM01", "TI", 2, 9045, 2), ("TH1782756", "BR", 1, 15999, 1)])
+    first = post_proposal(mgr, raw).get_json()["id"]
+    owner.post(f"/stock/api/orders/{first}", json={"action": "approve", "mode": "manager"})
+    mgr.post(f"/stock/api/orders/{first}", json={"action": "sent"})
+    second = post_proposal(mgr, raw.replace(b",20261205,", b",20261212,").replace(b"260255358", b"260255999")).get_json()["id"]
+
+    def line():
+        d = owner.get(f"/stock/api/orders/{second}").get_json()["order"]
+        return next(c for c in d["compare"] if c["sku"] == "NU1805NM01")
+
+    def state(c):
+        return [(r["ordered"], r["received"], r["left"]) for r in c["on_orders"]]
+    assert state(line()) == [(2, 0, 2)] and "Already on order (2)" in line()["flags"]
+    mgr.post(f"/stock/api/orders/{first}", json={"action": "receive", "lines": {"0": 1}})
+    assert state(line()) == [(2, 1, 1)] and "Already on order (1)" in line()["flags"]
+    # All in: no longer on order, but the receipt still shows.
+    mgr.post(f"/stock/api/orders/{first}", json={"action": "receive", "lines": {"0": 2}})
+    assert state(line()) == [(2, 2, 0)] and not any(f.startswith("Already on order") for f in line()["flags"])
+
+
+def test_a_line_never_supplied_is_not_shown_as_received(world, as_user, conn):  # noqa: F811
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    raw = proposal([("NU1805NM01", "TI", 2, 9045, 1)])
+    first = post_proposal(mgr, raw).get_json()["id"]
+    owner.post(f"/stock/api/orders/{first}", json={"action": "approve", "mode": "manager"})
+    mgr.post(f"/stock/api/orders/{first}", json={"action": "sent"})
+    mgr.post(f"/stock/api/orders/{first}", json={"action": "close"})
+    second = post_proposal(mgr, raw.replace(b",20261205,", b",20261212,").replace(b"260255358", b"260255999")).get_json()["id"]
+    c = owner.get(f"/stock/api/orders/{second}").get_json()["order"]["compare"][0]
+    assert c["on_orders"] == [] and not any("on order" in f for f in c["flags"])

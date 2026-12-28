@@ -188,3 +188,4 @@
 .stk .nshort,.stk .nold{color:var(--bad)}
 #tNorms details summary{cursor:pointer}
 .stk .oref{font-weight:700}
+.stk .tchip.t-wait{background:#fde8e6;color:#a32020}

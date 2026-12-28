@@ -118,9 +118,8 @@ def _remaining(o):
 
 
 def on_order(conn, store_id, since=None):
-    """{sku key: pieces} still coming on approved and sent orders, the part sent after `since`, and
-    which orders they are in: {sku key: [{id, date, sent, qty}]}, dated by the proposal as in the list."""
-    total, newer, orders = {}, {}, {}
+    """{sku key: pieces} still coming on approved and sent orders, and the part sent after `since`."""
+    total, newer = {}, {}
     for o in _open_orders(conn, store_id):
         d = o["doc"]
         sent = ((d.get("sent") or {}).get("at") or d.get("decision", {}).get("at") or o["created_at"])[:10]
@@ -131,15 +130,46 @@ def on_order(conn, store_id, since=None):
                 continue
             k = keys(ln["sku"])[0]
             total[k] = total.get(k, 0) + left
-            refs = orders.setdefault(k, [])
-            if left > 0:
-                if not refs or refs[-1]["id"] != o["id"]:
-                    refs.append({"id": o["id"], "date": d.get("quote_date") or o["created_at"][:10],
-                                 "sent": ((d.get("sent") or {}).get("at") or "")[:10] or None, "qty": 0})
-                refs[-1]["qty"] += left
             if since is None or sent > since:
                 newer[k] = newer.get(k, 0) + left
-    return total, newer, orders
+    return total, newer
+
+
+RECENT_DAYS = 30
+
+
+def order_refs(conn, store_id):
+    """{sku key: [order]}: this store's orders holding each design and what has come in, oldest first.
+    Orders still open, plus lines fully received in the last RECENT_DAYS days. Dated by the proposal,
+    as in the orders list. received_on is known only when the closing stock showed the arrival."""
+    cutoff = (date.fromisoformat(_today()) - timedelta(days=RECENT_DAYS)).isoformat()
+    out = {}
+    for o in _open_orders(conn, store_id, (*OPEN, "received", "closed")):
+        d = o["doc"]
+        lines = {str(ln["i"]): ln for ln in d["lines"]}
+        recv, arrived, left = d.get("received") or {}, d.get("arrived") or {}, _remaining(o)
+        manual = max((e["at"][:10] for e in d.get("events") or [] if e.get("what") == "Updated what arrived"), default="")
+        per = {}
+        for i, q in (d.get("final") or {}).items():
+            if i not in lines or q <= 0:
+                continue
+            r = per.setdefault(keys(lines[i]["sku"])[0], {"ordered": 0, "received": 0, "left": 0, "on": "", "manual": ""})
+            got = min(recv.get(i) or 0, q)
+            r["ordered"] += q
+            r["received"] += got
+            r["left"] += left.get(i, 0)
+            r["on"] = max([r["on"], *(a[0] for a in arrived.get(i) or [])])
+            if got and not arrived.get(i):
+                r["manual"] = manual
+        for k, r in per.items():
+            done = r["received"] >= r["ordered"]
+            if not r["left"] and not (done and max(r["on"], r["manual"]) >= cutoff):
+                continue
+            out.setdefault(k, []).append({
+                "id": o["id"], "date": d.get("quote_date") or o["created_at"][:10],
+                "sent": ((d.get("sent") or {}).get("at") or "")[:10] or None, "ordered": r["ordered"],
+                "received": r["received"], "left": r["left"], "received_on": r["on"] or None})
+    return out
 
 
 def _state(o, cfg):
@@ -212,15 +242,15 @@ def create(user, conn, store_id, filename, data):
 # 9: Slow and Very Slow ratings no longer flagged, only No Consumption and end of life;
 # 10: months sold in the last 12, and new designs ranked by their family and brand here;
 # 11: display groups counted in pieces, as Titan does, after its report renamed the count column;
-# 12: which orders an "already on order" watch is in).
-CHECKS = 12
+# 12: which orders an "already on order" watch is in; 13: and what has been received).
+CHECKS = 13
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):
     """The app's pick and the comparison for a proposal, from today's reports."""
     svc = _svc()
     alignment = svc.load_alignment(conn) or {}
-    total, newer, orders = on_order(conn, store_id, since=alignment.get("date"))
+    total, newer = on_order(conn, store_id, since=alignment.get("date"))
     reports = svc.read_all(conn)
     history.ensure(conn, svc, store_id)
     spd, covered = history.speed(history.snapshots(conn, store_id),
@@ -229,13 +259,12 @@ def _evaluate(conn, store_id, lines, cfg, budget):
                     shelf_log=(shelf.ensure(conn, svc) or {}).get(store_id), speed=spd)
     picks, facts, _ = O.shortlist(lines, ctx, budget)
     rows = O.compare(lines, picks, facts, ctx)
+    refs = order_refs(conn, store_id)
     for r in rows:
-        if r["on_order"]:
-            k = max(keys(r["sku"]), key=lambda k: total.get(k, 0))      # the key _on_order counted
-            r["on_orders"] = orders.get(k, [])
+        r["on_orders"] = next((refs[k] for k in keys(r["sku"]) if k in refs), [])
     sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
     basis = {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,
-             "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"],
+             "orders": refs, "has_sales": ctx["has_sales"], "has_alignment": ctx["has_alignment"],
              "history_from": ctx["history_from"].isoformat() if ctx.get("history_from") else None,
              "others": " + ".join(O.NAMES[o] for o in O.OTHERS.get(store_id, [])),
              "shelf_days_covered": covered}
@@ -243,9 +272,12 @@ def _evaluate(conn, store_id, lines, cfg, budget):
 
 
 def _recheck(conn, o):
-    """Brings a pending order's comparison up to the current checks. The manager's picks stay as sent."""
+    """Brings a pending order's comparison up to the current checks, and up to date when another of the
+    store's orders was approved, sent or received since. The manager's picks stay as sent."""
     d = o["doc"]
-    if o["status"] != "pending" or d.get("checks") == CHECKS:
+    if o["status"] != "pending":
+        return
+    if d.get("checks") == CHECKS and (d.get("basis") or {}).get("orders") == order_refs(conn, o["store"]):
         return
     picks, rows, basis = _evaluate(conn, o["store"], d["lines"], get_settings(conn), d.get("budget") or 0)
     d.update(app={str(i): p["qty"] for i, p in picks.items()}, compare=rows, basis=basis, checks=CHECKS)
