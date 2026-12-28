@@ -107,7 +107,7 @@ def run(conn, apply=False):
     return report
 
 
-APPLY = False      # first release only lists what it would change, in the server log
+APPLY = True       # listed first (28 Dec 2026) and checked; runs once, then the DONE mark stops it
 
 
 def at_startup(path):
