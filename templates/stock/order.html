@@ -225,6 +225,12 @@ function drawTracking(){
       <div class="actions"><a class="primary btnlink" href="${FILE}">Download approved proposal</a><a class="link" href="${FILE}?only=1">Only the chosen lines</a></div>
       ${O.can_send?'<div class="actions" style="margin-top:12px"><button class="primary" id="sent">I\'ve emailed it to the CFA</button></div>':''}</div>`;
   }
+  const S=O.seen||[];
+  if(S.length){
+    h+=`<div class="card seen"><h2>${n(S.reduce((a,x)=>a+x.qty,0))} pcs look like they've arrived</h2><p class="note" style="margin:0 0 8px">The stock history shows these came in after the order was sent, but they aren't marked as received. Check them in the store, untick any that aren't there, then confirm.</p>
+      ${S.map(x=>`<label class="srow"><input type="checkbox" data-seen="${x.i}" checked ${O.can_receive?'':'disabled'}><span><b>${esc(x.sku)}</b> · ${n(x.qty)} pc${x.qty==1?'':'s'}, seen in the stock of ${day(x.on)}<span class="small muted" style="display:block">In store: ${n(x.was)} on ${day(x.since)}, then ${n(x.now)}${x.sold>0?`, with ${n(x.sold)} sold in between`:''}</span></span></label>`).join('')}
+      ${O.can_receive?'<div class="actions" style="margin-top:12px"><button class="primary" id="gotSeen">Mark ticked as received</button></div>':''}</div>`;
+  }
   if(O.status!=='approved'){
     h+=`<div class="card"><h2>Deliveries</h2><p class="note" style="margin:0 0 8px">Ticked off automatically when the watch shows up in the next closing stock. You can also set what arrived by hand.</p>
       ${L.map(t=>`<div class="lrow"><span></span><div><b>${esc(t.sku)}</b> <span class="muted">${inr(t.mrp)} MRP</span>
@@ -237,6 +243,7 @@ function drawTracking(){
   h+=resultsCard(O.results);
   $('#main').innerHTML=h;
   if($('#sent'))$('#sent').onclick=e=>act({action:'sent'},e.target);
+  if($('#gotSeen'))$('#gotSeen').onclick=e=>act({action:'receive_seen',lines:[...document.querySelectorAll('[data-seen]:checked')].map(x=>Number(x.dataset.seen))},e.target);
   if($('#saveRecv'))$('#saveRecv').onclick=e=>{const lines={};document.querySelectorAll('[data-r]').forEach(x=>lines[x.dataset.r]=Number(x.value||0));act({action:'receive',lines},e.target);};
   if($('#allIn'))$('#allIn').onclick=e=>act({action:'receive',all:true},e.target);
   if($('#close'))$('#close').onclick=e=>{if(confirm('Close everything not yet received as not supplied?'))act({action:'close'},e.target);};

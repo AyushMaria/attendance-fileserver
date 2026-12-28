@@ -209,3 +209,6 @@
 .stk .uc b{font-weight:600}.stk .uc small{display:block;font-size:11px;opacity:.85}
 .stk .uc.u-ok{background:#e5f4ea;color:#1d6b35}.stk .uc.u-late{background:#fdf1d8;color:#7a4a00}
 .stk .uc.u-missing,.stk .uc.u-old,.stk .uc.u-wrong{background:#c0392b;color:#fff}
+.stk .srow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line);cursor:pointer;font-weight:400}
+.stk .srow input{margin-top:3px;flex:none}
+.stk .card.seen{border-color:#c98a1a}

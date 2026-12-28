@@ -76,7 +76,7 @@ function tag(o){
 function row(o){
   const t=o.final_totals||(o.totals||{}).manager||{};
   const sub=o.status==='pending'?`Manager ${inr(((o.totals||{}).manager||{}).cost)} · App ${inr(((o.totals||{}).app||{}).cost)} · Budget ${full(o.budget)}`
-    :o.status==='in_transit'?`${o.received_pcs} of ${o.pcs} pcs in · sent ${day((o.sent||{}).at)}`
+    :o.status==='in_transit'?`${o.received_pcs} of ${o.pcs} pcs in · sent ${day((o.sent||{}).at)}${o.seen_pcs?` · <b class="why2">${o.seen_pcs} more look arrived, check</b>`:''}`
     :`${t.pcs||0} pcs · ${inr(t.cost)}`;
   return `<a class="orow" href="{{ url_for('stock.orders_page') }}/${o.id}"><div><b>${esc(o.store_name)}</b> · proposal ${day(o.quote_date)}<div class="muted small">by ${esc(o.by)} · ${when(o.created_at)}</div><div class="small">${sub}</div></div><div class="r">${tag(o)}</div></a>`;
 }

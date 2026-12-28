@@ -135,6 +135,66 @@ def on_order(conn, store_id, since=None):
     return total, newer
 
 
+def seen(conn, store_id):
+    """{order id: {line: {qty, on, was, now, sold}}}: pieces still "not received" that the stock history
+    says came in. For each open order, the stock just before it was sent is compared with every later
+    day, with sales added back; pieces already recorded, or that look like a transfer, are taken off.
+    Oldest order first. A day's own sales are left out of that day's count (its stock may be taken
+    before they happened), so this can miss a piece but shouldn't invent one."""
+    open_ = _open_orders(conn, store_id, ("in_transit",))
+    if not open_:
+        return {}
+    svc = _svc()
+    snaps = [(d.isoformat(), q) for d, q in history.snapshots(conn, store_id)]
+    sales = {}
+    for r in ((svc.read_report(conn, store_id, "sales") or {}).get("rows")) or []:
+        if r.get("sku"):
+            sales.setdefault(keys(r["sku"])[0], []).append((str(r.get("date") or "")[:10], float(r.get("qty") or 0)))
+    recorded = {}                      # {key: [(day, pieces)]} already ticked off this store's orders
+    for o in _open_orders(conn, store_id, ("in_transit", "received", "closed")):
+        d, sent = o["doc"], _sent_day(o)
+        for ln in d["lines"]:
+            got = (d.get("received") or {}).get(str(ln["i"])) or 0
+            if got:
+                dated = (d.get("arrived") or {}).get(str(ln["i"])) or []
+                lst = recorded.setdefault(keys(ln["sku"])[0], [])
+                lst += [(a[0], a[1]) for a in dated] + [(sent, max(got - sum(a[1] for a in dated), 0))]
+    for a in svc.kv_get(conn, "arrivals") or []:
+        if a["store"] == store_id and a.get("hint"):
+            recorded.setdefault(keys(a["sku"])[0], []).append((a["date"], a["qty"]))
+    out, given = {}, {}
+    for o in open_:
+        before = [s for s in snaps if s[0] < _sent_day(o)]
+        if not before:
+            continue
+        base, q0 = before[-1]
+        lines = {str(ln["i"]): ln for ln in o["doc"]["lines"]}
+        for i, need in _remaining(o).items():
+            if i not in lines:
+                continue
+            k = keys(lines[i]["sku"])[0]
+            off = sum(q for day, q in recorded.get(k, []) if day > base) + given.get(k, 0)
+            best = None
+            for day, q in snaps:
+                if day <= base:
+                    continue
+                sold = sum(n for d, n in sales.get(k, []) if base < d < day)
+                came = q.get(k, 0) - q0.get(k, 0) + sold - off
+                if came > (best["qty"] if best else 0):
+                    best = {"qty": came, "on": best["on"] if best else day, "was": q0.get(k, 0), "now": q.get(k, 0), "sold": sold}
+            if best:
+                best["qty"] = min(best["qty"], need)
+                given[k] = given.get(k, 0) + best["qty"]
+                out.setdefault(o["id"], {})[i] = {**best, "since": base}
+    return out
+
+
+def _sent_day(o):
+    """The day in India an order went to Titan (or was approved)."""
+    at = (o["doc"].get("sent") or {}).get("at") or (o["doc"].get("decision") or {}).get("at") or o["created_at"]
+    return (datetime.fromisoformat(at.replace("Z", "+00:00")).replace(tzinfo=None) + timedelta(hours=5, minutes=30)).date().isoformat()
+
+
 RECENT_DAYS = 30
 
 
@@ -316,7 +376,10 @@ def listing(user, conn):
         q = "SELECT id FROM stock_orders WHERE store IN (%s) AND status!='cancelled' ORDER BY id DESC LIMIT 200" \
             % ",".join("?" * len(m["stores"]))
         loaded = [_load(conn, r["id"]) for r in conn.execute(q, m["stores"])]
-        out = [_summary(o, cfg) for o in loaded]
+        looks = {}
+        for s in m["stores"]:
+            looks.update(seen(conn, s))
+        out = [{**_summary(o, cfg), "seen_pcs": sum(x["qty"] for x in looks.get(o["id"], {}).values())} for o in loaded]
         cache, by_store = {}, {}
         for o in loaded:
             r = _results(conn, o, cache)
@@ -364,7 +427,9 @@ def detail(user, conn, oid):
                          "status": "not_supplied" if i in closed and r < q else ("received" if r >= q else ("part" if r else "waiting"))})
     tracking.sort(key=lambda t: ["waiting", "part", "not_supplied", "received"].index(t["status"]))
     is_mgr = svc.can_upload(user, conn, o["store"])
+    looks = seen(conn, o["store"]).get(o["id"], {}) if o["status"] == "in_transit" else {}
     return {"ok": True, "me": m, "order": {
+        "seen": [{"i": int(i), "sku": lines[i]["sku"], **x} for i, x in looks.items()],
         **_summary(o, cfg), "compare": d.get("compare"), "basis": d.get("basis"), "events": d.get("events"),
         "final": d.get("final"), "tracking": tracking, "filename": d.get("filename"),
         "can_decide": m["is_owner"] and o["status"] == "pending",
@@ -474,6 +539,33 @@ def act(user, conn, oid, body):
                     changed += 1
         _event(o, user, "Updated what arrived", lines=changed)
         _finish_if_done(o, user)
+    elif action == "receive_seen":
+        if not is_mgr:
+            return {"error": "Only the store's manager or an owner can do this."}, 403
+        if o["status"] != "in_transit":
+            return {"error": "Only an order on its way can be received."}, 409
+        looks = seen(conn, o["store"]).get(o["id"], {})
+        chosen = {str(i) for i in body.get("lines") or []} & set(looks)
+        if not chosen:
+            return {"error": "Tick the watches that have arrived."}, 400
+        loose = svc.kv_get(conn, "arrivals") or []
+        for i in chosen:
+            x = looks[i]
+            recv = d.setdefault("received", {})
+            recv[i] = (recv.get(i) or 0) + x["qty"]
+            d.setdefault("arrived", {}).setdefault(i, []).append([x["on"], x["qty"]])
+            k, left = keys(next(ln["sku"] for ln in d["lines"] if str(ln["i"]) == i))[0], x["qty"]
+            for a in loose:                       # the same pieces, if listed as arrived with no order
+                if left > 0 and a["store"] == o["store"] and a.get("status") == "open" and not a.get("hint") \
+                        and a["date"] > x["since"] and keys(a["sku"])[0] == k:
+                    take = min(a["qty"], left)
+                    a["qty"] -= take
+                    left -= take
+                    if a["qty"] <= 0:
+                        a.update(status="matched", order=o["id"])
+        svc.kv_set(conn, "arrivals", loose)
+        _event(o, user, "Confirmed arrivals found in the stock history", lines=len(chosen), pcs=sum(looks[i]["qty"] for i in chosen))
+        _finish_if_done(o, user)
     elif action == "close":
         if not is_mgr:
             return {"error": "Only the store's manager or an owner can do this."}, 403
@@ -561,9 +653,8 @@ def track_stock(conn, store_id, doc):
         if not snap:
             svc.kv_set(conn, snap_key, {"date": new_date, "qty": new_qty})
         return {"tracked": False}
-    if new_date == snap["date"]:
-        svc.kv_set(conn, snap_key, {"date": new_date, "qty": new_qty})   # a corrected report for the same day
-        return {"tracked": False}
+    # Two files a day apart can carry the same date, so one dated the same as the last is compared too.
+    # The same file again changes nothing.
 
     # Sales between the two reports (returns are negative), so a piece that arrived and sold is still seen.
     sold = {}
