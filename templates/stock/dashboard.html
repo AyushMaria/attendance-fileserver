@@ -29,7 +29,7 @@
   </div>
   <div class="card"><h2>Titan's verdict on your stock</h2><div class="bars" id="statusBars"></div><p class="note">EOL = discontinued by Titan. No Consumption = in stock but not selling.</p></div>
 
-  <div class="card"><h2>Move to the other store</h2><p class="note" style="margin:0 0 8px">Over 6 months here, and selling well at the other store. "Move now" when the other store has fewer than Titan's buffer (counting pieces on the way); "Move later" when it already has enough.</p><div class="pills" id="trExport" style="margin:0 0 10px"></div><div class="tablewrap"><table id="tTransfer"></table></div><p class="note" id="trMore"></p></div>
+  <div class="card"><h2>Move to the other store</h2><p class="note" style="margin:0 0 8px">Over 6 months here, and selling well at the other store. "Move now" when the other store has fewer than Titan's buffer (counting pieces on the way); "Move later" when it already has enough. <a href="{{ url_for('stock.transfers_page') }}">See them with pictures →</a></p><div class="pills" id="trExport" style="margin:0 0 10px"></div><div class="tablewrap"><table id="tTransfer"></table></div><p class="note" id="trMore"></p></div>
   <div class="card"><h2>Biggest sludge to clear</h2><p class="note" style="margin:0 0 8px">Top 30 items by value that have been on the shelf for over 6 months.</p><div class="tablewrap"><table id="tSludge"></table></div></div>
   <div class="card"><h2>Watch sales by salesperson</h2><p class="note" id="salesNote" style="margin:0 0 8px"></p><div class="tablewrap"><table id="tSales"></table></div></div>
   </div>

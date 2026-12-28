@@ -291,6 +291,14 @@ CREATE TABLE IF NOT EXISTS cro_links (
     user_id  TEXT NOT NULL,
     PRIMARY KEY (store, cro_name)
 );
+-- a picture of each watch design, taken by staff (files in watch_photos/, stock/transfers.py)
+CREATE TABLE IF NOT EXISTS stock_photos (
+    key     TEXT PRIMARY KEY,
+    version INTEGER NOT NULL,
+    by_user INTEGER,
+    at      TEXT NOT NULL
+);
+
 -- what each store held on each closing stock report date: {design key: pieces} (stock/history.py)
 CREATE TABLE IF NOT EXISTS stock_snapshots (
     store TEXT NOT NULL,

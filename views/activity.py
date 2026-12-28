@@ -165,6 +165,8 @@ def describe(r, d, n):
     if a == "stock.upload":
         store, _, kind = t.partition(":")
         return f"{who} uploaded the {KIND_WORDS.get(kind, kind)} report for {n.store(store) or store}"
+    if a == "stock.photo":
+        return f"{who} added a picture of {t}"
     if a == "stock.upload_mark":
         store, _, rest = t.partition(":")
         kind, _, day = rest.partition(":")

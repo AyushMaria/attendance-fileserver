@@ -11,6 +11,7 @@
   <a href="{{ url_for('stock.dashboard') }}" class="{{ 'on' if sep == 'stock.dashboard' }}">Dashboard</a>
   {% if stk and stk.can_upload %}<a href="{{ url_for('stock.upload_page') }}" class="{{ 'on' if sep == 'stock.upload_page' }}">Upload</a>{% endif %}
   <a href="{{ url_for('stock.orders_page') }}" class="{{ 'on' if sep in ('stock.orders_page', 'stock.order_page') }}">Orders</a>
+  <a href="{{ url_for('stock.transfers_page') }}" class="{{ 'on' if sep == 'stock.transfers_page' }}">Transfers</a>
   <a href="{{ url_for('stock.record_page') }}" class="{{ 'on' if sep == 'stock.record_page' }}">Upload record</a>
   <a href="{{ url_for('stock.incentives_page') }}" class="{{ 'on' if sep == 'stock.incentives_page' }}">Incentives</a>
 </nav>
@@ -29,7 +30,7 @@ async function api(url,opts={}){
 </script>
 <script>
 // Every file picker becomes a drop area: drag a file onto it, or tap to choose.
-document.querySelectorAll('.stk input[type=file]').forEach(inp=>{
+document.querySelectorAll('.stk input[type=file]:not([data-plain])').forEach(inp=>{
   const box=document.createElement('label');box.className='drop';
   const many=inp.multiple;
   box.innerHTML=`<span class="dt">Drop ${many?'the files':'the file'} here</span><span class="ds">or click to choose${inp.accept?' ('+inp.accept.replaceAll(',',', ')+')':''}</span><span class="dn"></span>`;

@@ -6,12 +6,12 @@ session (and the CSRF token for changes). Who may see what is in stock/service.p
 
 import functools
 
-from flask import Blueprint, Response, abort, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, url_for
 
 import auth
 import clock
 import db
-from stock import coverage
+from stock import coverage, transfers
 from stock import order_service as osvc
 from stock import service as svc
 from stock.compute import STORES
@@ -250,3 +250,34 @@ def api_alignment():
 @stock_access
 def api_arrivals():
     return reply(osvc.dismiss_arrival(g.user, db.get_db(), request.get_json(silent=True)), ("stock.arrival.reviewed", ""))
+
+
+@bp.get("/transfers")
+@stock_access
+def transfers_page():
+    """What a store can ask another for, and what it can send, with pictures."""
+    p = transfers.page(g.user, db.get_db(), request.args.get("store"))
+    if not p:
+        abort(404)
+    return render_template("stock/transfers.html", stk=p["me"], p=p, can_add=g.user["role"] in ("owner", "manager"))
+
+
+@bp.get("/transfers/photo/<key>")
+@stock_access
+def photo(key):
+    f = transfers.photo_path(current_app.config["DB_PATH"], key)
+    if not f:
+        abort(404)
+    r = send_file(f, mimetype="image/jpeg", max_age=30 * 86400)
+    r.headers["Cache-Control"] = "private, max-age=2592000"
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    return r
+
+
+@bp.post("/transfers/photo/<key>")
+@stock_access
+def photo_save(key):
+    if (request.content_length or 0) > transfers.MAX_PHOTO:
+        return jsonify(error="The picture is too large."), 400
+    body, status = transfers.save_photo(g.user, db.get_db(), current_app.config["DB_PATH"], key, request.get_data())
+    return jsonify(body), status

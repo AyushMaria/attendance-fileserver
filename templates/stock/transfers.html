@@ -1,0 +1,76 @@
+{% extends "stock/_base.html" %}
+{% block title %}Transfers · Stock{% endblock %}
+{% macro card(x, side) %}
+<article class="tcard" data-key="{{ x.key }}">
+  <div class="tpic">
+    {% if x.photo %}<button type="button" class="tzoom" aria-label="Enlarge {{ x.sku }}"><img loading="lazy" alt="{{ x.sku }}" src="{{ url_for('stock.photo', key=x.key, v=x.photo) }}"></button>
+    {% else %}<div class="tnone"><span>No picture yet</span>
+      {% if can_add %}<button type="button" class="small tadd">Add photo</button>{% endif %}
+      <a target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?tbm=isch&amp;q={{ (x.brand ~ ' watch ' ~ x.key)|urlencode }}">Search Google</a></div>{% endif %}
+  </div>
+  <div class="tinfo"><b>{{ x.sku }}</b><div class="small muted">{{ x.desc }}</div>
+    <div class="tqty">{{ x.qty|round|int }} pc{{ '' if x.qty == 1 else 's' }} {{ 'from ' ~ x.from_name if side == 'ask' else 'to ' ~ x.to_name }}</div>
+    <div class="small">
+      {%- if x.why == 'old' %}{{ 'There' if side == 'ask' else 'Here' }} {{ x.days|int }} days on the shelf{% else %}{{ 'They have' if side == 'ask' else 'You have' }} more than Titan's buffer{% endif %}.
+      {{ x.status }} at {{ x.to_name }}, which has {{ x.have|round|int }}{% if x.transit %} + {{ x.transit|round|int }} on the way{% endif %}{% if x.buffer %} (buffer {{ x.buffer|round|int }}){% endif %}.</div>
+    {% if x.photo and can_add %}<button type="button" class="link small tadd">Change photo</button>{% endif %}</div>
+</article>
+{% endmacro %}
+{% macro section(id, title, note, now, later, side, empty) %}
+<section class="card" id="{{ id }}"><h2>{{ title }} <span class="count">{{ now|length }}</span></h2><p class="note" style="margin:0 0 10px">{{ note }}</p>
+  {% if now %}<div class="tgrid">{% for x in now %}{{ card(x, side) }}{% endfor %}</div>{% else %}<p>{{ empty }}</p>{% endif %}
+  {% if later %}<details style="margin-top:12px"><summary class="note">{{ later|length }} more for later: {{ 'you already have' if side == 'ask' else 'the other store already has' }} enough of these</summary>
+    <div class="tgrid" style="margin-top:10px">{% for x in later %}{{ card(x, side) }}{% endfor %}</div></details>{% endif %}
+</section>
+{% endmacro %}
+{% block stock %}
+<h1>Transfers</h1>
+<p class="sub">Watches worth moving between the stores.</p>
+{% if p.stores|length > 1 %}<div class="pills" style="margin-bottom:12px">{% for s in p.stores %}
+  <a class="upick{{ ' on' if s.id == p.store }}" href="{{ url_for('stock.transfers_page', store=s.id) }}">{{ s.name }}</a>{% endfor %}</div>{% endif %}
+{% if not p.rated %}<div class="card"><p>This needs the weekly alignment report. Upload it on the Orders tab.</p></div>{% endif %}
+<div class="tjump"><a href="#ask"><b>{{ p.ask|length }}</b> to ask for</a><a href="#send"><b>{{ p.send|length }}</b> to send</a></div>
+{{ section('ask', p.store_name ~ ' can ask for', 'Sells well here and is short here, and the other store can spare it.', p.ask, p.ask_later, 'ask', 'Nothing to ask for right now.') }}
+{{ section('send', p.store_name ~ ' can send', 'Can be spared here, and sells well at a store that is short of it.', p.send, p.send_later, 'send', 'Nothing to send right now.') }}
+<p class="note">From the closing stock of {% for n, d in p.dates %}{{ n }} ({{ d or 'date unknown' }}){{ ', ' if not loop.last }}{% endfor %} and Titan's weekly alignment report. Check the watch is still there before sending it. One picture covers every piece of a model, in all stores.</p>
+<input type="file" id="tfile" accept="image/*" data-plain hidden>
+<dialog id="tbig"><img alt=""><button type="button" class="small">Close</button></dialog>
+{% endblock %}
+{% block stock_scripts %}
+<script>
+const $=s=>document.querySelector(s), file=$('#tfile'), big=$('#tbig');
+let card=null;
+document.addEventListener('click',e=>{
+  const add=e.target.closest('.tadd'), zoom=e.target.closest('.tzoom');
+  if(add){card=add.closest('.tcard');file.value='';file.click();}
+  if(zoom){big.querySelector('img').src=zoom.querySelector('img').src;big.showModal();}
+  if(e.target===big||e.target.closest('#tbig button'))big.close();
+});
+// Shrunk on the phone before sending, which also drops where it was taken.
+async function shrink(f){
+  const url=URL.createObjectURL(f), img=new Image();
+  try{
+    img.src=url;await img.decode();
+    const k=Math.min(1,1000/Math.max(img.naturalWidth,img.naturalHeight)), c=document.createElement('canvas');
+    c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error()),'image/jpeg',.82));
+  }finally{URL.revokeObjectURL(url);}
+}
+file.onchange=async()=>{
+  const f=file.files[0], key=card&&card.dataset.key;if(!f||!key)return;
+  const btns=card.querySelectorAll('.tadd');btns.forEach(b=>{b.disabled=true;b.textContent='Saving…';});
+  let msg='';
+  try{
+    let blob;try{blob=await shrink(f);}catch{throw new Error("This picture couldn't be opened. Try taking a new one.");}
+    const r=await fetch(`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(key)}`,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':CSRF,'Content-Type':'image/jpeg'},body:blob});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok)throw new Error(j.error||"The picture wasn't saved. Check the connection and try again.");
+    document.querySelectorAll('.tcard').forEach(c=>{if(c.dataset.key!==key)return;
+      const b=document.createElement('button');b.type='button';b.className='tzoom';const i=document.createElement('img');i.alt=key;i.src=`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(key)}?v=${j.version}`;b.append(i);c.querySelector('.tpic').replaceChildren(b);});
+  }catch(e){msg=e.message;}
+  btns.forEach(b=>{b.disabled=false;b.textContent=b.classList.contains('link')?'Change photo':'Add photo';});
+  if(msg)alert(msg);
+};
+</script>
+{% endblock %}
