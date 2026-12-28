@@ -5,7 +5,8 @@ store" list, taken as it is), or when the store holds more than its own Titan bu
 a store where the design sells well and which is under its buffer, or has none at all. "later" lists
 old pieces that sell well at the other store, which already has enough.
 
-Pictures are taken by staff: one JPEG per design, shared by every store, kept beside the database."""
+Pictures come from Titan's sites (stock/photo_import.py) or from staff, whose own photo wins: one JPEG
+per design, shared by every store, kept beside the database."""
 
 import os
 import re
@@ -120,17 +121,30 @@ def save_photo(user, conn, db_path, key, data):
         return {"error": "The picture is too large."}, 400
     if not (data[:3] == b"\xff\xd8\xff" and data.rstrip(b"\0")[-2:] == b"\xff\xd9"):
         return {"error": "That isn't a JPEG picture."}, 400
-    f = _file(db_path, k)
-    f.parent.mkdir(parents=True, exist_ok=True)
-    tmp = f.with_suffix(f".{os.getpid()}.tmp")
-    tmp.write_bytes(data)
-    os.replace(tmp, f)
-    conn.execute("INSERT INTO stock_photos (key, version, by_user, at) VALUES (?,1,?,?) ON CONFLICT(key) DO UPDATE SET "
-                 "version=version+1, by_user=excluded.by_user, at=excluded.at", (k, user["id"], svc.now_iso()))
+    store_photo(conn, db_path, k, data, user["id"], "staff")
     db.audit(conn, user["id"], "stock.photo", k, {})
     conn.commit()
     v = conn.execute("SELECT version FROM stock_photos WHERE key=?", (k,)).fetchone()["version"]
     return {"ok": True, "key": k, "version": v}, 200
+
+
+def store_photo(conn, db_path, key, data, by, source):
+    """Keeps the picture. One fetched from Titan never replaces a picture that is already there."""
+    from . import service as svc
+    conn.execute("BEGIN IMMEDIATE") if not conn.in_transaction else None
+    if source != "staff" and conn.execute("SELECT 1 FROM stock_photos WHERE key=?", (key,)).fetchone():
+        conn.rollback()
+        return False
+    f = _file(db_path, key)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(f".{source}{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, f)
+    conn.execute("INSERT INTO stock_photos (key, version, by_user, at, source) VALUES (?,1,?,?,?) ON CONFLICT(key) DO UPDATE "
+                 "SET version=version+1, by_user=excluded.by_user, at=excluded.at, source=excluded.source",
+                 (key, by, svc.now_iso(), source))
+    conn.commit()
+    return True
 
 
 def photo_path(db_path, key):

@@ -296,7 +296,8 @@ CREATE TABLE IF NOT EXISTS stock_photos (
     key     TEXT PRIMARY KEY,
     version INTEGER NOT NULL,
     by_user INTEGER,
-    at      TEXT NOT NULL
+    at      TEXT NOT NULL,
+    source  TEXT                         -- 'staff' or 'titan'
 );
 
 -- what each store held on each closing stock report date: {design key: pieces} (stock/history.py)
@@ -426,6 +427,7 @@ def rebuild_overrides_for_half_days(conn):
 
 # Columns added after the first release: (table, column, definition).
 ADDED_COLUMNS = [
+    ("stock_photos", "source", "TEXT"),
     ("users", "must_change_password", "INTEGER NOT NULL DEFAULT 0"),
     # per-store policy (the school works differently from the stores)
     ("stores", "uses_weekly_offs", "INTEGER NOT NULL DEFAULT 1"),

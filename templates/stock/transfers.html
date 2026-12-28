@@ -29,10 +29,12 @@
 {% if p.stores|length > 1 %}<div class="pills" style="margin-bottom:12px">{% for s in p.stores %}
   <a class="upick{{ ' on' if s.id == p.store }}" href="{{ url_for('stock.transfers_page', store=s.id) }}">{{ s.name }}</a>{% endfor %}</div>{% endif %}
 {% if not p.rated %}<div class="card"><p>This needs the weekly alignment report. Upload it on the Orders tab.</p></div>{% endif %}
+<p class="note" id="tget"{% if not fetching.running %} hidden{% endif %}>Getting pictures from Titan's website. They'll appear here as they come in.</p>
+{% if fetching.error and g.user.role == 'owner' and not fetching.running %}<p class="note">Pictures couldn't be fetched from Titan's website ({{ fetching.error }}). The portal will try again in a few hours.</p>{% endif %}
 <div class="tjump"><a href="#ask"><b>{{ p.ask|length }}</b> to ask for</a><a href="#send"><b>{{ p.send|length }}</b> to send</a></div>
 {{ section('ask', p.store_name ~ ' can ask for', 'Sells well here and is short here, and the other store can spare it.', p.ask, p.ask_later, 'ask', 'Nothing to ask for right now.') }}
 {{ section('send', p.store_name ~ ' can send', 'Can be spared here, and sells well at a store that is short of it.', p.send, p.send_later, 'send', 'Nothing to send right now.') }}
-<p class="note">From the closing stock of {% for n, d in p.dates %}{{ n }} ({{ d or 'date unknown' }}){{ ', ' if not loop.last }}{% endfor %} and Titan's weekly alignment report. Check the watch is still there before sending it. One picture covers every piece of a model, in all stores.</p>
+<p class="note">From the closing stock of {% for n, d in p.dates %}{{ n }} ({{ d or 'date unknown' }}){{ ', ' if not loop.last }}{% endfor %} and Titan's weekly alignment report. Check the watch is still there before sending it. Pictures are Titan's own, or taken by staff. Add your own photo if one is missing or wrong; it covers that model in every store.</p>
 <input type="file" id="tfile" accept="image/*" data-plain hidden>
 <dialog id="tbig"><img alt=""><button type="button" class="small">Close</button></dialog>
 {% endblock %}
@@ -46,6 +48,20 @@ document.addEventListener('click',e=>{
   if(zoom){big.querySelector('img').src=zoom.querySelector('img').src;big.showModal();}
   if(e.target===big||e.target.closest('#tbig button'))big.close();
 });
+function show(key,v){
+  document.querySelectorAll('.tcard').forEach(c=>{if(c.dataset.key!==key)return;
+    const b=document.createElement('button');b.type='button';b.className='tzoom';b.setAttribute('aria-label','Enlarge '+key);
+    const i=document.createElement('img');i.alt=key;i.src=`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(key)}?v=${v}`;b.append(i);c.querySelector('.tpic').replaceChildren(b);});
+}
+async function more(){
+  try{
+    const j=await (await fetch("{{ url_for('stock.photo_list') }}",{credentials:'same-origin'})).json();
+    document.querySelectorAll('.tcard .tnone').forEach(n=>{const k=n.closest('.tcard').dataset.key;if(j.photos[k])show(k,j.photos[k]);});
+    if(!j.running){$('#tget').hidden=true;return;}
+  }catch{}
+  setTimeout(more,8000);
+}
+{% if fetching.running %}setTimeout(more,8000);{% endif %}
 // Shrunk on the phone before sending, which also drops where it was taken.
 async function shrink(f){
   const url=URL.createObjectURL(f), img=new Image();
@@ -66,8 +82,7 @@ file.onchange=async()=>{
     const r=await fetch(`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(key)}`,{method:'POST',credentials:'same-origin',headers:{'X-CSRFToken':CSRF,'Content-Type':'image/jpeg'},body:blob});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok)throw new Error(j.error||"The picture wasn't saved. Check the connection and try again.");
-    document.querySelectorAll('.tcard').forEach(c=>{if(c.dataset.key!==key)return;
-      const b=document.createElement('button');b.type='button';b.className='tzoom';const i=document.createElement('img');i.alt=key;i.src=`{{ url_for('stock.transfers_page') }}/photo/${encodeURIComponent(key)}?v=${j.version}`;b.append(i);c.querySelector('.tpic').replaceChildren(b);});
+    show(key,j.version);
   }catch(e){msg=e.message;}
   btns.forEach(b=>{b.disabled=false;b.textContent=b.classList.contains('link')?'Change photo':'Add photo';});
   if(msg)alert(msg);
