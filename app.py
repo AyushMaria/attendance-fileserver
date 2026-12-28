@@ -81,8 +81,6 @@ def create_app(overrides=None):
     register_error_pages(app)
 
     db.init_db(app.config["DB_PATH"])
-    from stock import fix_sent
-    fix_sent.at_startup(app.config["DB_PATH"])
     conn = db.connect(app.config["DB_PATH"])
     try:
         import auth
