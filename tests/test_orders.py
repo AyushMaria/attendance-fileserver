@@ -473,3 +473,30 @@ def test_dashboard_shows_picks_by_brand(world, as_user, conn, now):  # noqa: F81
     # each login sees only its own stores
     assert as_user(world["nirala_mgr"]).get("/stock/api/picks").get_json()["orders"] == []
     assert as_user(world["cro"]).get("/stock/api/picks").status_code in (302, 403, 404)
+
+
+def test_titan_automatics_are_a_brand_of_their_own(world, as_user, conn, now):  # noqa: F811
+    from datetime import datetime
+
+    from stock import service as svc
+    from stock.alignment import automatics
+    now.set(datetime(2026, 12, 6, 12, 0))
+    al = {"date": "2026-12-01", "stores": {}, "pieces": True, "skus": {
+        "10076BM03": ["TI-AUTO", "HEAD", ""], "90110NL01": ["TI-AUTO", "HEAD", ""],
+        "1805NM01": ["TI-GCLSQ", "HEAD", ""], "5000QM01": ["TI-AUTO", "", ""], "5000QM02": ["TI-GCLSQ", "", ""]}}
+    is_auto = automatics(al)
+    assert is_auto("10076BM03") and is_auto("NU90110NL02")          # not listed yet: goes by its case number
+    assert not is_auto("NU1805NM01") and not is_auto("5000WL09") and not is_auto("7777QM01")
+    assert is_auto("7777QM01", "TI-AUTO") and not automatics(None)("10076BM03")
+
+    svc.kv_set(conn, "alignment", al)
+    conn.commit()
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    raw = proposal([("10076BM03", "TI", 1, 51995, 1), ("NU90110NL02", "TI", 1, 21975, 1), ("NU1805NM01", "TI", 1, 9045, 1)])
+    oid = post_proposal(mgr, raw).get_json()["id"]
+    assert owner.post(f"/stock/api/orders/{oid}", json={"action": "approve", "mode": "manager"}).status_code == 200
+    o = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]
+    assert [(b["brand"], b["ordered"]) for b in o["brands"]] == [("TITAN AUTOMATIC", 2), ("TITAN", 1)]
+    assert [(b["brand"], b["manager"]) for b in owner.get("/stock/api/picks").get_json()["orders"][0]["brands"]] \
+        == [("TITAN AUTOMATIC", 2), ("TITAN", 1)]
+    assert {c["sku"]: c["brand_name"] for c in o["compare"]}["NU90110NL02"] == "TITAN AUTOMATIC"

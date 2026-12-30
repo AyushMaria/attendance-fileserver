@@ -230,7 +230,7 @@ function line(c){
   const qty=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${defQty(c)}" aria-label="Quantity of ${esc(c.sku)}">`:`<span class="small">${c.manager?'M '+n(c.manager):''}${c.manager&&c.app?' · ':''}${c.app?'A '+n(c.app):''}</span>`;
   return `<div class="orow2" data-row="${c.i}">${ctl}
     <div class="ow"><div><b>${esc(c.sku)}</b> <span class="tag">${who}</span>${c.history==='new'?' <span class="hist">New</span>':c.history==='restock'?' <span class="hist">Restock</span>':''}</div>
-      <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div>
+      <div class="muted small">${esc(brandOf(c))} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div>
       ${tagChip(c)}
       ${hist(c).map(x=>`<div class="small ohist">${esc(x)}</div>`).join('')}</div>
     <span class="r num">${n(c.s90)}</span>${shelfCell(c)}

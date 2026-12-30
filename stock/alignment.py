@@ -209,6 +209,28 @@ def parse_alignment(data, filename=""):
     return out
 
 
+AUTO_GROUP, AUTO_NAME = "TI-AUTO", "TITAN AUTOMATIC"
+
+
+def automatics(al):
+    """A test for Titan's automatics. The proposal gives them the ordinary Titan brand code (TI); only the
+    alignment report tells them apart, by display group. A design it doesn't list yet goes by its case
+    number, when every listed watch with that case number is an automatic."""
+    from .salesdata import family
+    skus = (al or {}).get("skus") or {}
+    fam = {}
+    for k, meta in skus.items():
+        if meta and meta[0]:
+            fam.setdefault(family(k), set()).add(meta[0])
+    fams = {f for f, groups in fam.items() if groups == {AUTO_GROUP}}
+
+    def is_auto(sku, group=None):
+        meta = lookup(skus, sku)
+        group = (meta[0] if meta else "") or group
+        return group == AUTO_GROUP if group else any(family(k) in fams for k in keys(sku))
+    return is_auto
+
+
 def lookup(skus, sku):
     for k in keys(sku):
         if k in skus:
