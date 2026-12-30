@@ -4,7 +4,8 @@
 {% block body %}
 <h1>Staff names · {{ store.display_name }}</h1>
 <p class="sub">The name each person has on this website. A name you type here is kept even if the device
-  has a different one or none at all. {% if missing %}<b>{{ missing }}</b> people have no name yet.{% endif %}</p>
+  has a different one or none at all. {% if missing %}<b>{{ missing }}</b> people have no name yet.{% endif %}
+  {% if split %}<b>Shop</b> decides where each person is listed on the attendance pages.{% endif %}</p>
 
 <form method="post">
   {{ csrf() }}
@@ -15,13 +16,16 @@
       Pasted names win over the boxes below.</p>
   </div>
   <div class="scroll"><table class="list">
-    <thead><tr><th>#</th><th>Name on this website</th><th>Name on the device</th></tr></thead>
+    <thead><tr><th>#</th><th>Name on this website{{ ' and shop' if split }}</th><th>Name on the device</th></tr></thead>
     <tbody>
     {% for p in people %}
       <tr style="{{ 'opacity:.6' if not p.on_device }}">
         <td class="num">{{ p.user_id }}</td>
         <td style="width:50%"><input type="text" name="name_{{ p.user_id }}" value="{{ p.name }}" maxlength="100"
                    placeholder="no name" aria-label="Name for #{{ p.user_id }}">
+          {% if split %}<select style="margin-top:6px" name="team_{{ p.user_id }}" aria-label="Shop for {{ p.name or p.user_id }}">
+          <option value="">Not placed yet</option>
+          {% for key, name in split %}<option value="{{ key }}" {{ 'selected' if p.team == key }}>{{ name }}</option>{% endfor %}</select>{% endif %}
           {% if p.name_locked %}<div class="small muted">typed here</div>{% endif %}</td>
         <td>{% set dn = p.device_name or ('' if p.name_locked else p.name) %}{{ dn or '' }}{% if not dn %}<span class="muted">none</span>{% endif %}
           {% if not p.on_device %}<div class="small muted">no longer on the device</div>{% endif %}</td>
@@ -29,7 +33,7 @@
     {% endfor %}
     </tbody>
   </table></div>
-  <div style="margin-top:12px"><button type="submit">Save names</button>
+  <div style="margin-top:12px"><button type="submit">Save{{ '' if split else ' names' }}</button>
     <a class="btn plain" href="{{ url_for('admin.stores') }}#s-{{ store.store }}">Back to Stores</a></div>
 </form>
 {% endblock %}

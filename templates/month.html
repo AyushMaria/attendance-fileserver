@@ -1,26 +1,28 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, kcls, short, legend %}
+{% from "_macros.html" import badge, kcls, short, legend, team_tabs %}
 {% block title %}{{ store.display_name }} · {{ first.strftime('%B %Y') }}{% endblock %}
 {% block body %}
 <h1>{{ store.display_name }} · {{ first.strftime('%B %Y') }}</h1>
 <div class="pager">
-  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=prev) }}">◄ Previous</a>
+  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, team=(team or None), month=prev) }}">◄ Previous</a>
   <form method="get" action="{{ url_for('main.month_jump', store=store.store) }}">
-    <input type="month" name="m" value="{{ first.strftime('%Y-%m') }}" aria-label="Month"><button class="small plain" type="submit">Go</button>
+    {% if team %}<input type="hidden" name="team" value="{{ team }}">{% endif %}<input type="month" name="m" value="{{ first.strftime('%Y-%m') }}" aria-label="Month"><button class="small plain" type="submit">Go</button>
   </form>
-  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=next) }}">Next ►</a>
-  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, month=this_month) }}">This month</a>
-  <a class="btn small plain" href="{{ url_for('main.day', store=store.store, day=today.isoformat()) }}">Today's view</a>
+  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, team=(team or None), month=next) }}">Next ►</a>
+  <a class="btn small plain" href="{{ url_for('main.month', store=store.store, team=(team or None), month=this_month) }}">This month</a>
+  <a class="btn small plain" href="{{ url_for('main.day', store=store.store, team=(team or None), day=today.isoformat()) }}">Today's view</a>
   {% if g.user.role == 'owner' %}<a class="btn small plain" href="{{ url_for('admin.salaries', store=store.store, month=first.strftime('%Y-%m')) }}">Salaries</a>{% endif %}
   {% if g.user.role in ('owner', 'admin') %}<a class="btn small plain" href="{{ url_for('payroll.month', store=store.store, month=first.strftime('%Y-%m')) }}">Payroll</a>{% endif %}
   <form method="get" style="margin-left:auto">
     <input type="text" name="who" value="{{ who }}" placeholder="Find a person" aria-label="Find a person" style="width:150px;font-size:14px;padding:5px 8px">
+    {% if team %}<input type="hidden" name="team" value="{{ team }}">{% endif %}
     {% if show_all %}<input type="hidden" name="all" value="1">{% endif %}
     <button class="small plain" type="submit">Filter</button>
   </form>
-  <a class="small" href="{{ url_for('main.month', store=store.store, month=first.strftime('%Y-%m'), all=(None if show_all else 1), who=(who or None)) }}">{{ 'Hide people no longer on the device' if show_all else 'Show people no longer on the device' }}</a>
+  <a class="small" href="{{ url_for('main.month', store=store.store, team=(team or None), month=first.strftime('%Y-%m'), all=(None if show_all else 1), who=(who or None)) }}">{{ 'Hide people no longer on the device' if show_all else 'Show people no longer on the device' }}</a>
 </div>
 
+{{ team_tabs(split, team, 'main.month', store=store.store, month=first.strftime('%Y-%m'), all=(1 if show_all else None), who=(who or None)) }}
 {% if show_pay and pay_total and pay_total.people %}
 <p class="small paynote">Salaries for {{ pay_total.people }} {{ 'person' if pay_total.people == 1 else 'people' }}: <b>{{ pay_total.salary|rupees }}</b>, cut <b>{{ pay_total.cut|rupees }}</b> for unapproved absences, net pay <b>{{ pay_total.pay|rupees }}</b>{% if pay_total.frozen %} <span class="pill good">Paid</span>{% elif first.strftime('%Y-%m') == this_month %} <span class="muted">(so far: only days up to today count)</span>{% endif %}. Net pay is after professional tax, deposits, loans and advances. A day's pay is the salary ÷ {{ days|length }} days; each A costs a day, each HD or HLA half a day. Approved leave, half-day leave and leave still waiting for approval aren't cut. <a href="{{ url_for('payroll.month', store=store.store, month=first.strftime('%Y-%m')) }}">Payroll for {{ first.strftime('%B') }} →</a></p>
 {% endif %}
@@ -31,14 +33,18 @@
 <table class="grid">
   <thead><tr>
     <th class="name">Person</th>
-    {% for d in days %}<th class="{{ 'today' if d == today }} {{ 'wk' if d.weekday() >= 5 }} {{ 'wkd' if d.weekday() >= 5 }}" title="{{ d|dayfmt }}"><a href="{{ url_for('main.day', store=store.store, day=d.isoformat()) }}" style="color:inherit;text-decoration:none">{{ d.day }}<br><span style="font-weight:400">{{ 'MTWTFSS'[d.weekday()] }}</span></a></th>{% endfor %}
+    {% for d in days %}<th class="{{ 'today' if d == today }} {{ 'wk' if d.weekday() >= 5 }} {{ 'wkd' if d.weekday() >= 5 }}" title="{{ d|dayfmt }}"><a href="{{ url_for('main.day', store=store.store, team=(team or None), day=d.isoformat()) }}" style="color:inherit;text-decoration:none">{{ d.day }}<br><span style="font-weight:400">{{ 'MTWTFSS'[d.weekday()] }}</span></a></th>{% endfor %}
     <th class="tot first" title="Present (incl. late)">Present</th><th class="tot" title="Late">Late</th>{% if uses_wo %}<th class="tot" title="Weekly off">Week off</th>{% endif %}
     <th class="tot" title="Leave this month">Leave</th>{% if uses_co %}<th class="tot" title="Comp-off">Comp-off</th>{% endif %}<th class="tot" title="Unapproved absences (A and A*)">Unapproved</th>
     {% if allowance is not none %}<th class="tot" title="Leaves used this leave year, up to the end of this month (or today)">Used of {{ allowance }}</th><th class="tot" title="Leaves left">Left</th>{% endif %}
     {% if show_pay %}<th class="tot first" title="Monthly salary">Salary</th><th class="tot" title="Cut for unapproved absences: a day's pay (salary ÷ days in the month) for each A, half for each HD and HLA">Cut</th><th class="tot" title="Net pay: salary minus the cut, professional tax, deposit, loans and advances, plus any additions">Net</th>{% endif %}
   </tr></thead>
   <tbody>
-  {% for r in rows %}
+  {% for grp in groups %}
+  {% if grp.name %}<tr class="team"><td class="name">{{ grp.name }} · {{ grp.rows|length }}</td>
+    {% for n in grp.headcount %}<td title="In that day">{{ '' if n is none else n }}</td>{% endfor %}
+    <td colspan="{{ 4 + (1 if uses_wo else 0) + (1 if uses_co else 0) + (2 if allowance is not none else 0) + (3 if show_pay else 0) }}"></td></tr>{% endif %}
+  {% for r in grp.rows %}
     {% set p = r.person %}
     <tr class="{{ 'off' if not p.on_device }}">
       <td class="name"><a href="{{ url_for('main.person', store=store.store, user_id=p.user_id, month=first.strftime('%Y-%m')) }}">{{ p.user_id }} {{ p.name }}</a></td>
@@ -70,9 +76,10 @@
       <td class="tot money"><b>{{ py.pay|rupees }}</b></td>{% else %}<td class="tot first muted" colspan="3">{% if g.user.role == 'owner' %}<a href="{{ url_for('admin.salaries', store=store.store, month=first.strftime('%Y-%m')) }}">set salary</a>{% else %}no salary{% endif %}</td>{% endif %}{% endif %}
     </tr>
   {% endfor %}
+  {% endfor %}
   </tbody>
   <tfoot><tr>
-    <td class="name">In that day</td>
+    <td class="name">In that day{{ ', all' if groups|length > 1 }}</td>
     {% for n in headcount %}<td class="num {{ 'tdy' if days[loop.index0] == today }}">{{ '' if n is none else n }}</td>{% endfor %}
     <td colspan="{{ 4 + (1 if uses_wo else 0) + (1 if uses_co else 0) + (2 if allowance is not none else 0) }}"></td>
     {% if show_pay %}<td class="tot first money">{{ pay_total.salary|rupees }}</td><td class="tot money">{{ ('−' ~ (pay_total.cut|rupees)) if pay_total.cut else '0' }}</td><td class="tot money"><b>{{ pay_total.pay|rupees }}</b></td>{% endif %}

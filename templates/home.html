@@ -37,7 +37,14 @@
       <span>{{ badge('A') }} <b>{{ t.unapproved }}</b> unapproved</span>
       <span>{{ badge('NOT_IN_YET') }} <b>{{ t.NOT_IN_YET }}</b> not in yet</span>
     </div>
-    {% for label, people, code in [('Late', c.late, 'LT'), ('Not in yet', c.not_in, 'NOT_IN_YET'), ('Absent', c.absent, 'A')] if people %}
+    {% for x in c.teams %}
+      <div class="teamline"><a href="{{ url_for('main.day', store=s.store, day=today.isoformat(), team=x.key) }}"><b>{{ x.name }}</b></a>
+        <span class="muted small">{{ x.totals.present }} of {{ x.people }} in</span>
+      {% for label, people, code in [('Late', x.late, 'LT'), ('Not in yet', x.not_in, 'NOT_IN_YET'), ('Absent', x.absent, 'A')] if people %}
+        <p class="namelist">{{ badge(code) }} <b>{{ label }}:</b> {{ people|join(', ') }}</p>
+      {% endfor %}</div>
+    {% endfor %}
+    {% for label, people, code in [('Late', c.late, 'LT'), ('Not in yet', c.not_in, 'NOT_IN_YET'), ('Absent', c.absent, 'A')] if people and not c.teams %}
       <p class="namelist">{{ badge(code) }} <b>{{ label }}:</b> {{ people|join(', ') }}</p>
     {% endfor %}
     <a class="btn small" href="{{ url_for('main.day', store=s.store, day=today.isoformat()) }}">Today</a>

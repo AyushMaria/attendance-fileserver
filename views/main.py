@@ -7,6 +7,7 @@ from flask import Blueprint, abort, g, redirect, render_template, request, url_f
 import auth
 import clock
 import db
+import teams
 from attendance import (StoreData, daterange, fmt_day, month_bounds, natural_key,
                         summarize)
 from views.common import (employee, parse_day, parse_month, pending_for, require_store,
@@ -37,7 +38,16 @@ def home():
         stale, _ = sync_state(row, now)
         def who(*codes):
             return sorted((p["name"] or f"#{p['user_id']}" for p, c in pairs if c.code in codes), key=str.lower)
-        cards.append({"row": row, "totals": summarize(cells), "people": len(cells), "stale": stale,
+        split = []
+        for key, name in teams.in_use(row["store"], [p for p, _ in pairs]):
+            part = [(p, c) for p, c in pairs if teams.key_of(row["store"], p) == key]
+
+            def of_team(*codes, part=part):
+                return sorted((p["name"] or f"#{p['user_id']}" for p, c in part if c.code in codes), key=str.lower)
+            split.append({"key": key, "name": name, "people": len(part),
+                          "totals": summarize([c for _, c in part]), "late": of_team("LT"),
+                          "not_in": of_team("NOT_IN_YET"), "absent": of_team("A", "A*")})
+        cards.append({"row": row, "totals": summarize(cells), "people": len(cells), "stale": stale, "teams": split,
                       "late": who("LT"), "not_in": who("NOT_IN_YET"), "absent": who("A", "A*")})
     own_month = None
     if g.user["role"] == "manager" and g.user["emp_user_id"] is not None:
@@ -78,7 +88,7 @@ def month_jump(store):
         parse_month_strict(wanted)
     except ValueError:
         wanted = clock.now_local().strftime("%Y-%m")
-    return redirect(url_for("main.month", store=store, month=wanted))
+    return redirect(url_for("main.month", store=store, month=wanted, team=request.args.get("team") or None))
 
 
 @bp.get("/day/<store>")
@@ -90,7 +100,7 @@ def day_jump(store):
         date.fromisoformat(wanted)
     except ValueError:
         wanted = clock.today().isoformat()
-    return redirect(url_for("main.day", store=store, day=wanted))
+    return redirect(url_for("main.day", store=store, day=wanted, team=request.args.get("team") or None))
 
 
 @bp.get("/person/<store>/<user_id>")
@@ -122,7 +132,10 @@ def month(store, month):
 
     days = list(daterange(first, last))
     rows = []
+    split, team = team_choice(store, data.people)
     for p in data.people:
+        if team and teams.key_of(store, p) != team:
+            continue
         cells = data.row(p["user_id"])
         if not show_all and not p["on_device"] and not any(c.punches for c in cells):
             continue
@@ -160,14 +173,21 @@ def month(store, month):
                 pay_total["people"] += 1
                 for k in ("salary", "cut", "pay"):
                     pay_total[k] += r["pay"][k]
-    headcount = []
-    for i, d in enumerate(days):
-        if d > now.date():
-            headcount.append(None)
-        else:
-            headcount.append(sum(1 for r in rows if r["cells"][i].code in ("P", "LT", "HD", "HL")))
+
+    def count_in(some):
+        return [None if d > now.date() else
+                sum(1 for r in some if r["cells"][i].code in ("P", "LT", "HD", "HL"))
+                for i, d in enumerate(days)]
+    headcount = count_in(rows)
+    # One block of rows per team; a store that isn't split is a single unnamed block
+    groups = []
+    for key, name in split or [("", "")]:
+        some = [r for r in rows if not split or teams.key_of(store, r["person"]) == key]
+        if some:
+            groups.append({"name": name, "rows": some, "headcount": count_in(some)})
     return render_template(
         "month.html", store=row, first=first, days=days, rows=rows, headcount=headcount,
+        groups=groups, split=split, team=team,
         prev=shift_month(first, -1).strftime("%Y-%m"), next=shift_month(first, 1).strftime("%Y-%m"),
         this_month=now.strftime("%Y-%m"), today=now.date(), show_all=show_all, who=who,
         uses_wo=data.uses_weekly_offs, uses_co=data.uses_comp_offs,
@@ -185,7 +205,10 @@ def day(store, day):
     now = clock.now_local()
     data = StoreData(db.get_db(), store, d, d, now)
     present, absent = [], []
+    split, team = team_choice(store, data.people)
     for p in data.people:
+        if team and teams.key_of(store, p) != team:
+            continue
         c = data.cell(p["user_id"], d)
         if c.punches:
             present.append((p, c))
@@ -196,19 +219,33 @@ def day(store, day):
     absent.sort(key=lambda pc: (order.get(pc[1].code, 9), natural_key(pc[0]["user_id"])))
     counts = summarize([c for _, c in present] + [c for _, c in absent])
     counts["on_wo"] = sum(1 for _, c in present if c.weekly_off)
-    timeline = build_timeline(present, data.rules, d)
+    # One section per team, all on the same time scale; a store that isn't split has one unnamed section
+    sections = []
+    for key, name in split or [("", "")]:
+        came = [pc for pc in present if not split or teams.key_of(store, pc[0]) == key]
+        away = [pc for pc in absent if not split or teams.key_of(store, pc[0]) == key]
+        if came or away or not split:
+            sections.append({"name": name, "absent": away, "counts": summarize([c for _, c in came + away]),
+                             "timeline": build_timeline(came, data.rules, d, scale=present)})
     conn = db.get_db()
     # only the Owner can correct a day by hand
     can_act = {p["user_id"] for p, _c in present + absent} if g.user["role"] == "owner" else set()
     return render_template(
-        "day.html", store=row, day=d, present=present, absent=absent, counts=counts,
+        "day.html", store=row, day=d, sections=sections, split=split, team=team, counts=counts,
         can_act=can_act, uses_wo=data.uses_weekly_offs, uses_half=data.half_hours is not None,
-        timeline=timeline, prev=(d - timedelta(days=1)).isoformat(),
+        prev=(d - timedelta(days=1)).isoformat(),
         next=(d + timedelta(days=1)).isoformat(), today=now.date(), rules=data.rules,
         is_today=(d == now.date()), store_open=data.store_open_on(d))
 
 
-def build_timeline(present, rules, d):
+def team_choice(store, people):
+    """(the teams to show, the one picked with ?team= or ''). See teams.py."""
+    split = teams.in_use(store, people)
+    wanted = request.args.get("team", "")
+    return split, wanted if wanted in dict(split) else ""
+
+
+def build_timeline(present, rules, d, scale=None):
     """Geometry for the inline SVG: one bar per person from first to last
     punch, grouped by the shift they were counted on, each group with a
     dashed line at its start + grace. The same first-punch-in,
@@ -216,7 +253,7 @@ def build_timeline(present, rules, d):
     if not present:
         return None
     hours = []
-    for _p, c in present:
+    for _p, c in scale or present:
         hours += [t.hour + t.minute / 60 for t in c.punches]
     end = rules.day_end
     lo = min([8.0] + [h - 0.5 for h in hours])

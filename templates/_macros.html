@@ -35,3 +35,10 @@
 {%- if start == end -%}{{ start|isodate }}{%- else -%}{{ start|isodate }} – {{ end|isodate }}{%- endif -%}
 {%- if half %}, {{ half }} half{% endif -%}
 {%- endmacro %}
+
+{# All / one shop, where several share a device. Extra arguments go into the links. #}
+{% macro team_tabs(split, team, endpoint) %}{% if split %}
+<nav class="tabs" aria-label="Shop">
+  <a class="{{ 'on' if not team }}" href="{{ url_for(endpoint, **kwargs) }}">All</a>
+  {% for key, name in split %}<a class="{{ 'on' if team == key }}" href="{{ url_for(endpoint, team=key, **kwargs) }}">{{ name }}</a>{% endfor %}
+</nav>{% endif %}{% endmacro %}

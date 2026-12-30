@@ -18,6 +18,7 @@ from werkzeug.utils import secure_filename
 import auth
 import clock
 import db
+import teams
 from attendance import WEEKDAY_NAMES, CompConfig, StoreData, load_shifts, parse_hhmm
 from views.api import hash_key
 from views.common import store_row, sync_state
@@ -65,7 +66,7 @@ def stores_page(new_key=None):
         rows.append({"row": r, "staff": staff, "stale": stale,
                      "shifts": load_shifts(conn, r["store"])})
     cfg = CompConfig.load(conn)
-    return render_template("stores.html", stores=rows, cfg=cfg, new_key=new_key,
+    return render_template("stores.html", stores=rows, cfg=cfg, new_key=new_key, teams_for=teams.for_store,
                            today=now.date())
 
 
@@ -362,15 +363,25 @@ def staff_names(store):
             conn.execute("UPDATE employees SET name=?, name_locked=? WHERE store=? AND user_id=?",
                          (name, 1 if name else 0, store, uid))
             changed += 1
-        db.audit(conn, g.user["id"], "staff.names", store, {"changed": changed}, ip())
+        moved = 0
+        allowed = {""} | {key for key, _ in teams.for_store(store)}
+        for uid, p in known.items():
+            team = request.form.get(f"team_{uid}")
+            if len(allowed) > 1 and team in allowed and team != p["team"]:
+                conn.execute("UPDATE employees SET team=? WHERE store=? AND user_id=?", (team, store, uid))
+                moved += 1
+        db.audit(conn, g.user["id"], "staff.names", store,
+                 {"changed": changed, **({"moved_shop": moved} if moved else {})}, ip())
         conn.commit()
-        flash(f"Saved {changed} name{'s' if changed != 1 else ''}.", "ok")
+        flash(f"Saved {changed} name{'s' if changed != 1 else ''}"
+              + (f" and {moved} shop change{'s' if moved != 1 else ''}" if moved else "") + ".", "ok")
         if unknown:
             flash("Not understood or no such number on the device: " + "; ".join(unknown[:10])
                   + (" …" if len(unknown) > 10 else ""), "error")
         return redirect(url_for("admin.staff_names", store=store))
     missing = sum(1 for p in people if not p["name"])
-    return render_template("names.html", store=row, people=people, missing=missing)
+    return render_template("names.html", store=row, people=people, missing=missing,
+                           split=teams.for_store(store))
 
 
 MAX_SHIFTS = 6

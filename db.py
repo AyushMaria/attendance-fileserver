@@ -451,6 +451,8 @@ ADDED_COLUMNS = [
     ("employees", "device_name", "TEXT NOT NULL DEFAULT ''"),
     # last working day: off the calendars from the month after (payroll's leaving form)
     ("employees", "left_on", "TEXT"),
+    # which shop they work in, where several share one device (see teams.py)
+    ("employees", "team", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 

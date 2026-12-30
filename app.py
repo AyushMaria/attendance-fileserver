@@ -91,6 +91,8 @@ def create_app(overrides=None):
             demo.seed(conn)
         import roster
         roster.apply_all(conn, app.config.get("ROSTER_DIR", roster.ROSTER_DIR))
+        import teams
+        teams.place_first(conn)
     finally:
         conn.close()
     return app
