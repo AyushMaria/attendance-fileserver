@@ -134,6 +134,32 @@ function ago(from,to){
   return ` (${Math.round(days/30.44)} months ago)`;
 }
 
+// Sort choices for the list. To add one: an id, its name, and how two watches compare
+// (and, if the list should be broken up under headings, what each heading says).
+const byPrice=(a,b)=>(b.mrp||0)-(a.mrp||0), brandOf=c=>c.brand_name||'No brand';
+const SORTS=[
+  {id:'app',name:'Suggested order'},
+  {id:'brand',name:'Brand (A to Z), then price',cmp:(a,b)=>brandOf(a).localeCompare(brandOf(b))||byPrice(a,b),head:brandOf},
+  {id:'high',name:'Price: high to low',cmp:byPrice},
+  {id:'low',name:'Price: low to high',cmp:(a,b)=>byPrice(b,a)}];
+let sortBy='app';
+try{sortBy=localStorage.getItem('orderSort')||'app';}catch(e){}
+// Moves the rows that are already on the page, so ticks and quantities stay as they are.
+function applySort(groups){
+  const s=SORTS.find(x=>x.id===sortBy)||SORTS[0];
+  groups.forEach(g=>{
+    const sec=$('#sec-'+g.id);
+    sec.querySelectorAll('.obrand').forEach(x=>x.remove());
+    const rows=s.cmp?g.rows.slice().sort(s.cmp):g.rows;
+    let last=null;
+    rows.forEach(c=>{
+      const h=s.head?s.head(c):null;
+      if(h!==last){last=h;const d=document.createElement('div');d.className='obrand';d.textContent=`${h} (${rows.filter(x=>s.head(x)===h).length})`;sec.appendChild(d);}
+      sec.appendChild(sec.querySelector(`[data-row="${c.i}"]`));
+    });
+  });
+}
+
 function drawCompare(){
   const T=O.totals, C=O.compare||[];
   const flagged=C.filter(c=>c.flags.length).length;
@@ -143,6 +169,7 @@ function drawCompare(){
   const groups=SECTIONS.map(([id,title,short,note,hint])=>({id,title,short,note,hint,rows:C.filter(c=>sectionOf(c)===id)}));
   let h=`<div class="cmp">${tile("Manager's order",T.manager,(flagged?`<div class="flag">${flagged} line${flagged>1?'s':''} flagged</div>`:'')+(fresh.length?`<div class="fyi">${[nNew?`${nNew} new to the store`:'',nRe?`${nRe} restocking after a gap`:''].filter(Boolean).join(', ')}: no recent sales, but not held against them</div>`:''))}${tile("App's pick",T.app)}</div>
     <div class="secboxes">${groups.map(g=>`<a href="#sec-${g.id}" class="secbox s-${g.id}"><span class="muted small">${g.short}</span><b>${g.rows.length}</b><span class="muted small">${g.hint}</span></a>`).join('')}</div>`;
+  if(C.length>1)h+=`<div class="osort"><label for="sortBy">Sort by</label><select id="sortBy">${SORTS.map(s=>`<option value="${s.id}"${s.id===sortBy?' selected':''}>${s.name}</option>`).join('')}</select></div>`;
   h+=`<div class="card otable-card"><div class="otable">
     <div class="ohead"><span></span><span>Watch</span><span class="r">Sold here</span><span class="r" title="How long a piece sits on our shelf, on average, before it sells here">Avg days on shelf</span><span class="r">In store</span><span class="r">On the way</span><span class="r">Titan buffer</span><span class="r">Display</span><span>Verdict</span><span class="r">Qty</span></div>
     ${groups.map(g=>`<section id="sec-${g.id}" class="osec s-${g.id}">
@@ -161,6 +188,8 @@ function drawCompare(){
   }
   if(O.can_cancel)h+=`<p><button class="link" id="cancel">Cancel this order</button></p>`;
   $('#main').innerHTML=h;
+  applySort(groups);
+  if($('#sortBy'))$('#sortBy').onchange=e=>{sortBy=e.target.value;try{localStorage.setItem('orderSort',sortBy);}catch(x){}applySort(groups);};
   if(O.can_decide){
     const byI={}; C.forEach(c=>byI[c.i]=c);
     const setRow=(i,on)=>{const q=Number(document.querySelector(`[data-q="${i}"]`).value||0)||defQty(byI[i]);if(on){pick[i]=q;}else delete pick[i];
@@ -199,7 +228,7 @@ function line(c){
   const buf=c.buffer!=null&&c.buffer!==undefined?n(c.buffer):(O.basis&&O.basis.has_alignment?'None':'');
   const ctl=O.can_decide?`<input type="checkbox" data-i="${c.i}" ${pick[c.i]?'checked':''} aria-label="Order ${esc(c.sku)}">`:'<span></span>';
   const qty=O.can_decide?`<input type="number" min="0" step="1" data-q="${c.i}" value="${defQty(c)}" aria-label="Quantity of ${esc(c.sku)}">`:`<span class="small">${c.manager?'M '+n(c.manager):''}${c.manager&&c.app?' · ':''}${c.app?'A '+n(c.app):''}</span>`;
-  return `<div class="orow2">${ctl}
+  return `<div class="orow2" data-row="${c.i}">${ctl}
     <div class="ow"><div><b>${esc(c.sku)}</b> <span class="tag">${who}</span>${c.history==='new'?' <span class="hist">New</span>':c.history==='restock'?' <span class="hist">Restock</span>':''}</div>
       <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div>
       ${tagChip(c)}

@@ -231,3 +231,7 @@
 .stk .pbar{height:8px;border-radius:4px;background:#e6e9ee;overflow:hidden;margin:10px 0}.stk .pbar i{display:block;height:100%;width:0;background:#1d6b35}
 .stk .pmiss{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .stk .pmiss>div{min-width:0;overflow-wrap:anywhere}.stk .pmiss>a{flex:none;font-size:13px}
+.stk .osort{display:flex;align-items:center;gap:8px;margin:14px 0 10px}
+.stk .osort label{font-size:14px;font-weight:600;margin:0;white-space:nowrap}
+.stk .osort select{width:auto;max-width:100%}
+.stk .obrand{padding:7px 16px;font-size:12px;font-weight:600;color:var(--muted);background:#f6f7f9;border-top:1px solid var(--line)}
