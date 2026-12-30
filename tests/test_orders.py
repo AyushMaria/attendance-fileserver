@@ -447,3 +447,29 @@ def test_a_line_never_supplied_is_not_shown_as_received(world, as_user, conn):  
     second = post_proposal(mgr, raw.replace(b",20261205,", b",20261212,").replace(b"260255358", b"260255999")).get_json()["id"]
     c = owner.get(f"/stock/api/orders/{second}").get_json()["order"]["compare"][0]
     assert c["on_orders"] == [] and not any("on order" in f for f in c["flags"])
+
+
+def test_dashboard_shows_picks_by_brand(world, as_user, conn, now):  # noqa: F811
+    from datetime import datetime
+    now.set(datetime(2026, 12, 6, 12, 0))
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    upload(mgr, "mall", "sales", sale("NU1805NM01", 4))
+    upload(mgr, "mall", "stock", [stock("NM9999SL01", 3)])
+    raw = proposal([("NU1805NM01", "TI", 1, 9045, 0), ("NU2656WM01", "TI", 2, 3185, 2),
+                    ("TH1782756", "BR", 1, 15999, 1), ("NU2653NC01", "ED", 1, 26995, 1)])
+    oid = post_proposal(mgr, raw).get_json()["id"]
+    got = owner.get("/stock/api/picks").get_json()
+    b = {x["brand"]: x for x in got["orders"][0]["brands"]}
+    assert (b["TITAN"]["manager"], b["TOMMY HILFIGER"]["manager"], b["EDGE"]["manager"]) == (2, 1, 1)
+    assert b["TITAN"]["app"] == 1 and sum(x["ordered"] for x in b.values()) == 0
+
+    idx = {c["sku"]: c["i"] for c in owner.get(f"/stock/api/orders/{oid}").get_json()["order"]["compare"]}
+    r = owner.post(f"/stock/api/orders/{oid}", json={"action": "approve", "mode": "custom", "lines": {
+        str(idx["NU2656WM01"]): 2, str(idx["NU2653NC01"]): 1, str(idx["NU1805NM01"]): 1}})
+    assert r.status_code == 200, r.get_json()
+    brands = owner.get(f"/stock/api/orders/{oid}").get_json()["order"]["brands"]
+    assert [(x["brand"], x["ordered"]) for x in brands] == [("TITAN", 3), ("EDGE", 1), ("TOMMY HILFIGER", 0)]
+    assert brands[1]["ordered_cost"] == round(26995 * 0.74, 2)
+    # each login sees only its own stores
+    assert as_user(world["nirala_mgr"]).get("/stock/api/picks").get_json()["orders"] == []
+    assert as_user(world["cro"]).get("/stock/api/picks").status_code in (302, 403, 404)

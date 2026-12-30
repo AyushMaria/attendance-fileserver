@@ -233,5 +233,7 @@
 .stk .pmiss>div{min-width:0;overflow-wrap:anywhere}.stk .pmiss>a{flex:none;font-size:13px}
 .stk .osort{display:flex;align-items:center;gap:8px;margin:14px 0 10px}
 .stk .osort label{font-size:14px;font-weight:600;margin:0;white-space:nowrap}
-.stk .osort select{width:auto;max-width:100%}
+.stk .osort select{width:auto;min-width:0;max-width:100%;flex:0 1 auto}
 .stk .obrand{padding:7px 16px;font-size:12px;font-weight:600;color:var(--muted);background:#f6f7f9;border-top:1px solid var(--line)}
+.stk .pordered{color:var(--navy,#1f3a5f);font-size:16px}
+.stk #tPicks tr:last-child td{border-top:1px solid var(--line)}

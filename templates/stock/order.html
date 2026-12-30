@@ -257,6 +257,8 @@ function resultsCard(R){
 function drawTracking(){
   const F=O.final_totals||{}, L=O.tracking||[];
   let h=`<div class="card"><div class="muted small">Approved by ${esc((O.decision||{}).by)} ${when((O.decision||{}).at)}</div><div class="big">${inr(F.cost)}</div><div class="small">${F.lines} designs · ${n(F.pcs)} pcs · ${inr(F.mrp)} MRP${O.status!=='approved'?` · ${n(O.received_pcs)} of ${n(O.pcs)} pcs in`:''}</div></div>`;
+  const B=(O.brands||[]).filter(b=>b.ordered), most=Math.max(1,...B.map(b=>b.ordered));
+  if(B.length)h+=`<div class="card"><h2>Ordered by brand</h2><div class="bars bbars">${B.map(b=>`<div class="row"><div class="lab">${esc(b.brand)}</div><div class="track"><div class="fill" style="width:${(b.ordered/most*100).toFixed(1)}%"></div></div><div class="val"><b>${n(b.ordered)} pc${b.ordered==1?'':'s'}</b> · ${inr(b.ordered_cost)}</div></div>`).join('')}</div><p class="note">Pieces ordered, and their cost at Titan's billed price.</p></div>`;
   if(O.status==='approved'){
     h+=`<div class="card"><h2>Email it to Titan's CFA</h2><p class="note" style="margin:0 0 10px">Download the approved proposal, email it from the store mailbox as usual, then mark it sent.</p>
       <div class="actions"><a class="primary btnlink" href="${FILE}">Download approved proposal</a><a class="link" href="${FILE}?only=1">Only the chosen lines</a></div>

@@ -25,6 +25,7 @@ from .alignment import parse_alignment
 from .compute import STORES, keys
 from .incentives import now_iso
 from .quote import build_file, parse_quote
+from .salesdata import BRANDS
 
 OPEN = ("approved", "in_transit")
 ARRIVALS_KEEP = 300
@@ -395,6 +396,56 @@ def listing(user, conn):
             "pending": sum(1 for o in out if o["status"] == "pending")}
 
 
+PICK_DAYS = 60       # how far back the dashboard's order comparison goes
+
+
+def by_brand(o):
+    """Pieces per brand on one order: the manager's, the app's, and what the owner approved."""
+    d = o["doc"]
+    lines = {str(ln["i"]): ln for ln in d.get("lines") or []}
+    out = {}
+
+    def add(code, field, qty, cost, name=None):
+        name = str(name or BRANDS.get(code, code) or "No brand").upper()
+        r = out.setdefault(name, {"brand": name, "manager": 0, "app": 0, "ordered": 0,
+                                  "manager_cost": 0, "app_cost": 0, "ordered_cost": 0})
+        r[field] += qty
+        r[field + "_cost"] += qty * cost
+
+    names = {}
+    for c in d.get("compare") or []:
+        names[c.get("brand")] = c.get("brand_name")
+        for who in ("manager", "app"):
+            if c.get(who):
+                add(c.get("brand"), who, c[who], c.get("cost") or 0, c.get("brand_name"))
+    for i, q in (d.get("final") or {}).items():
+        ln = lines.get(str(i))
+        if ln and q:
+            add(ln.get("brand"), "ordered", q, ln.get("cost") or 0, names.get(ln.get("brand")))
+    return sorted(out.values(), key=lambda r: (-r["ordered"], -r["manager"], -r["app"], r["brand"]))
+
+
+def picks(user, conn):
+    """For the dashboard: recent orders by brand, and how each side's past picks have sold."""
+    stores = _svc().me(user, conn)["stores"]
+    if not stores:
+        return {"orders": [], "sold": [], "days": PICK_DAYS, "sold_fast_days": results.SOLD_FAST}
+    rows = conn.execute("SELECT id FROM stock_orders WHERE store IN (%s) AND status NOT IN ('cancelled','returned') "
+                        "ORDER BY id DESC LIMIT 200" % ",".join("?" * len(stores)), stores)
+    loaded = [_load(conn, r["id"]) for r in rows]
+    since = (date.fromisoformat(_today()) - timedelta(days=PICK_DAYS)).isoformat()
+    cache, sold = {}, {}
+    for o in loaded:
+        r = _results(conn, o, cache)
+        if r:
+            sold.setdefault(o["store"], []).extend(r["lines"])
+    return {"orders": [{"id": o["id"], "store": _store_name(o["store"]), "status": o["status"],
+                        "date": o["doc"].get("quote_date") or o["created_at"][:10], "brands": by_brand(o)}
+                       for o in loaded if (o["doc"].get("quote_date") or o["created_at"][:10]) >= since],
+            "sold": [{"store": _store_name(s), **results.summarize(ls)} for s, ls in sold.items()],
+            "days": PICK_DAYS, "sold_fast_days": results.SOLD_FAST}
+
+
 def pending_info(user, conn):
     """For the owner's dashboard banner: orders waiting for approval, and whether any has waited over a day."""
     if user["role"] != "owner":
@@ -431,7 +482,7 @@ def detail(user, conn, oid):
     return {"ok": True, "me": m, "order": {
         "seen": [{"i": int(i), "sku": lines[i]["sku"], **x} for i, x in looks.items()],
         **_summary(o, cfg), "compare": d.get("compare"), "basis": d.get("basis"), "events": d.get("events"),
-        "final": d.get("final"), "tracking": tracking, "filename": d.get("filename"),
+        "final": d.get("final"), "brands": by_brand(o), "tracking": tracking, "filename": d.get("filename"),
         "can_decide": m["is_owner"] and o["status"] == "pending",
         "can_send": is_mgr and o["status"] == "approved",
         "can_receive": is_mgr and o["status"] == "in_transit",

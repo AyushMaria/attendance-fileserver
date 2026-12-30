@@ -17,6 +17,12 @@
   <div class="pills" id="stores"></div>
   <div class="tiles" id="tiles"></div>
 
+  <div class="card" id="picks" hidden><h2>Orders by brand: manager and app</h2>
+    <p class="note" style="margin:0 0 8px">Pieces the manager asked for, pieces the app picked, and pieces approved to order.</p>
+    <div class="osort"><label for="pickOrder">Show</label><select id="pickOrder"></select></div>
+    <div class="tablewrap"><table id="tPicks"></table></div><p class="note" id="pLink"></p>
+    <h3 class="h3" style="margin-top:14px">How the picks have sold</h3><div class="tablewrap"><table id="tSold"></table></div><p class="note" id="soldNote"></p></div>
+
   <div class="card" id="norms"><h2>Display norms</h2><p class="note" id="nNote" style="margin:0 0 8px"></p>
     <div id="nSum"></div>
     <div class="tablewrap"><table id="tNorms"></table></div>
@@ -78,7 +84,7 @@ async function load(){
   let res;try{res=await api('{{ url_for('stock.api_data') }}');}catch{res=null;}
   if(!res||!res.ok){$('#lede').textContent='Could not load the data. Please refresh the page.';return;}
   D=await res.json();
-  draw();if(D.me?.role==='owner')loadImports();
+  draw();loadPicks();if(D.me?.role==='owner')loadImports();
 }
 const STATUS={saved:'Loaded',unchanged:'Same as before',skipped:'Skipped'};
 async function loadImports(){
@@ -107,6 +113,34 @@ function bars(el,items,opts={}){
 function group(rows,key){const m=new Map();for(const r of rows){const k=typeof key==='function'?key(r):r[key];const g=m.get(k)||{l:k,v:0,q:0};g.v+=r.value;g.q+=r.qty;m.set(k,g);}return [...m.values()];}
 function table(el,head,rows,empty){
   el.innerHTML=rows.length?`<thead><tr>${head.map(h=>`<th class="${h.n?'n':''}">${h.t}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${head[i].n?'n':''}">${c}</td>`).join('')}</tr>`).join('')}</tbody>`:`<tbody><tr><td class="muted">${empty}</td></tr></tbody>`;
+}
+// What the manager and the app picked, by brand, and how those picks have sold since.
+let P=null, pickSel='';
+async function loadPicks(){
+  try{const r=await api('{{ url_for('stock.api_picks') }}');if(!r.ok)return;P=await r.json();drawPicks();}catch{}
+}
+const PSTAT={pending:'waiting for approval',approved:'approved',in_transit:'on the way',received:'received',closed:'closed'};
+function drawPicks(){
+  if(!P)return;
+  const L=P.orders.filter(o=>view==='all'||o.store===view), S=P.sold.filter(s=>view==='all'||s.store===view);
+  $('#picks').hidden=!L.length&&!S.length;
+  if(!L.some(o=>String(o.id)===pickSel)&&pickSel!=='all')pickSel=L.length?String(L[0].id):'all';
+  $('#pickOrder').innerHTML=L.map(o=>`<option value="${o.id}">${esc(o.store)}, ${esc(shortDate(o.date))} (${PSTAT[o.status]||esc(o.status)})</option>`).join('')+`<option value="all">All ${L.length} orders, last ${P.days} days</option>`;
+  $('#pickOrder').value=pickSel;
+  $('#pickOrder').onchange=e=>{pickSel=e.target.value;drawPicks();};
+  const chosen=pickSel==='all'?L:L.filter(o=>String(o.id)===pickSel), m=new Map();
+  for(const o of chosen)for(const b of o.brands){const g=m.get(b.brand)||{brand:b.brand,manager:0,app:0,ordered:0,ordered_cost:0};for(const k of ['manager','app','ordered','ordered_cost'])g[k]+=b[k];m.set(b.brand,g);}
+  const R=[...m.values()].sort((a,b)=>b.ordered-a.ordered||b.manager-a.manager||b.app-a.app);
+  const wait=chosen.length&&chosen.every(o=>o.status==='pending');
+  const cell=v=>v?num(v):'<span class="muted">0</span>', T=k=>R.reduce((a,r)=>a+r[k],0);
+  const rows=R.map(r=>[`<b>${esc(r.brand)}</b>`,cell(r.manager),cell(r.app),wait?'<span class="muted">Waiting</span>':`<b class="pordered">${num(r.ordered)}</b>${r.ordered?`<div class="muted small">${inr(r.ordered_cost)}</div>`:''}`]);
+  if(R.length>1)rows.push(['<b>Total</b>',`<b>${num(T('manager'))}</b>`,`<b>${num(T('app'))}</b>`,wait?'':`<b>${num(T('ordered'))}</b><div class="muted small">${inr(T('ordered_cost'))}</div>`]);
+  table($('#tPicks'),[{t:'Brand'},{t:'Manager',n:1},{t:'App',n:1},{t:'Ordered',n:1}],rows,'No orders here in this period.');
+  $('#pLink').innerHTML=(pickSel!=='all'&&chosen.length?`<a href="{{ url_for('stock.orders_page') }}/${chosen[0].id}">Open this order</a>. `:'')+"Cost is at Titan's billed price.";
+  const W={both:'Both picked',manager:'Manager only',app:'App only',owner:'Added by owner'}, many=S.length>1;
+  table($('#tSold'),[{t:'Picked by'},...(many?[{t:'Store'}]:[]),{t:'Came in',n:1},{t:'Sold',n:1},{t:`Sold within ${P.sold_fast_days} days`,n:1}],
+    S.flatMap(s=>Object.keys(W).filter(w=>s[w]).map(w=>[W[w],...(many?[esc(s.store)]:[]),num(s[w].pcs),num(s[w].sold),num(s[w].fast)])),'Nothing from these orders has been marked as received yet.');
+  $('#soldNote').textContent=S.length?`Counts every past order, only pieces marked as received. A piece needs ${P.sold_fast_days} days in the store before it can be judged.`:'';
 }
 // Titan's display norm for each display group, against the pieces in store and on the way.
 let allNorms=false;
@@ -154,7 +188,7 @@ function draw(){
   bars($('#ageBars'),group(S,'bucket').sort((a,b)=>order.indexOf(a.l)-order.indexOf(b.l)).map(g=>({...g,c:g.l==='12+ M'||g.l==='6–12 M'?'hot':g.l==='Age unknown'?'dim':''})),{pcs:true});
   bars($('#brandBars'),group(S.filter(r=>r.shelf_age>180),r=>r.brand||'Other').sort((a,b)=>b.v-a.v).slice(0,10));
   bars($('#statusBars'),group(S,'status').sort((a,b)=>b.v-a.v),{pcs:true});
-  drawNorms();
+  drawNorms();drawPicks();
   const TA=S.filter(r=>r.transfer).sort(byMove), T=TA.slice(0,40);
   $('#trMore').textContent=TA.length>T.length?`Showing the top ${T.length} of ${TA.length} items. The Excel export has all of them.`:'';
   const dirs=[...new Set(TA.map(r=>r.store+'|'+r.to_store))];

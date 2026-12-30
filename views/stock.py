@@ -110,6 +110,12 @@ def api_data():
     return jsonify(svc.dashboard(g.user, db.get_db()))
 
 
+@bp.get("/api/picks")
+@stock_access
+def api_picks():
+    return jsonify(osvc.picks(g.user, db.get_db()))
+
+
 @bp.get("/api/imports")
 @stock_access
 def api_imports():
