@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf, span %}
+{% block title %}Holidays · {{ store.display_name }}{% endblock %}
+{% block body %}
+<h1>Holidays · {{ store.display_name }}</h1>
+<p class="sub">On these days nobody is marked absent, no leave is used and no pay is cut. Anyone who does come in shows as present.</p>
+
+{% if error %}<div class="msg error">{{ error }}</div>{% endif %}
+<form method="post" class="card" style="max-width:560px;margin-bottom:18px">
+  {{ csrf() }}
+  <div class="field"><label for="hn">Name</label><input id="hn" type="text" name="name" value="{{ form.name }}" maxlength="60" placeholder="e.g. Diwali vacation" required></div>
+  <div class="row">
+    <div class="field"><label for="hf">First day off</label><input id="hf" type="date" name="from" value="{{ form.from }}" required></div>
+    <div class="field"><label for="ht">Last day off</label><input id="ht" type="date" name="to" value="{{ form.to }}"></div>
+  </div>
+  <p class="small muted" style="margin:0 0 10px">For a single day, leave the last day empty.</p>
+  <button type="submit">Add holiday</button>
+</form>
+
+{% if rows %}
+<table class="list">
+  <thead><tr><th>Holiday</th><th>Dates</th><th>Days</th><th></th></tr></thead>
+  <tbody>{% for r in rows %}
+    <tr><td><b>{{ r.name }}</b>{% if r.start_date <= today <= r.end_date %} <span class="pill good">now</span>{% elif r.start_date > today %} <span class="pill">coming up</span>{% endif %}</td>
+      <td><a href="{{ url_for('main.month', store=store.store, month=r.start_date[:7]) }}">{{ span(r.start_date, r.end_date) }}</a></td>
+      <td class="num">{{ r.days }}</td>
+      <td><details class="more"><summary>Remove</summary><form method="post" action="{{ url_for('admin.remove_holiday', hid=r.id) }}" style="margin-top:6px">{{ csrf() }}
+        <p class="small" style="margin:0 0 6px">Days without punches go back to absent or leave.</p><button type="submit" class="small">Remove {{ r.name }}</button></form></details></td></tr>
+  {% endfor %}</tbody>
+</table>
+{% else %}<p class="muted">No holidays added yet.</p>{% endif %}
+<p><a class="btn plain" href="{{ url_for('admin.stores') }}#s-{{ store.store }}">Back to Stores</a></p>
+{% endblock %}

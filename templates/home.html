@@ -37,6 +37,7 @@
       <span>{{ badge('A') }} <b>{{ t.unapproved }}</b> unapproved</span>
       <span>{{ badge('NOT_IN_YET') }} <b>{{ t.NOT_IN_YET }}</b> not in yet</span>
     </div>
+    {% if c.holiday %}<p class="namelist">{{ badge('H') }} <b>Holiday today:</b> {{ c.holiday }}</p>{% endif %}
     {% for x in c.teams %}
       <div class="teamline"><a href="{{ url_for('main.day', store=s.store, day=today.isoformat(), team=x.key) }}"><b>{{ x.name }}</b></a>
         <span class="muted small">{{ x.totals.present }} of {{ x.people }} in</span>

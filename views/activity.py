@@ -122,6 +122,9 @@ def describe(r, d, n):
         kind = a.split(".", 1)[1]
         verb = {"grant": "granted", "cancel": "cancelled"}.get(kind, kind)
         return f"{who} {verb} a comp-off for {p}" + (f" (worked {_dates(day, None)})" if day else "")
+    if a in ("holiday.add", "holiday.remove"):
+        verb, prep = ("added", "to") if a == "holiday.add" else ("removed", "from")
+        return f"{who} {verb} the holiday {d.get('name', '')} ({_dates(d.get('from'), d.get('to'))}) {prep} {_poss(n.store(t))} calendar"
     if a.startswith("store.") or a in ("shift.add", "shift.edit", "shift.delete", "staff.names", "roster.apply"):
         s = n.store(t)
         return {

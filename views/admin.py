@@ -19,7 +19,7 @@ import auth
 import clock
 import db
 import teams
-from attendance import WEEKDAY_NAMES, CompConfig, StoreData, load_shifts, parse_hhmm
+from attendance import WEEKDAY_NAMES, CompConfig, StoreData, in_range, load_shifts, parse_hhmm
 from views.api import hash_key
 from views.common import store_row, sync_state
 
@@ -382,6 +382,84 @@ def staff_names(store):
     missing = sum(1 for p in people if not p["name"])
     return render_template("names.html", store=row, people=people, missing=missing,
                            split=teams.for_store(store))
+
+
+MAX_HOLIDAY_DAYS = 120
+
+
+@bp.route("/stores/<store>/holidays", methods=["GET", "POST"])
+@auth.require_role("owner")
+def holidays(store):
+    """Days off for everyone at a store: Diwali, summer vacation and so on."""
+    conn = db.get_db()
+    row = store_row(store)
+    form = {"name": "", "from": "", "to": ""}
+    error = None
+    if request.method == "POST":
+        form = {k: request.form.get(k, "").strip() for k in form}
+        error, start, end = holiday_problem(conn, store, form)
+        if error is None:
+            conn.execute("INSERT INTO holidays (store, name, start_date, end_date, set_by, set_at) "
+                         "VALUES (?,?,?,?,?,?)", (store, form["name"], start.isoformat(), end.isoformat(),
+                                                  g.user["id"], db.utc_now_iso()))
+            db.audit(conn, g.user["id"], "holiday.add", store,
+                     {"name": form["name"], "from": start.isoformat(), "to": end.isoformat()}, ip())
+            conn.commit()
+            flash(f"Added {form['name']}." + paid_note(conn, store, start, end), "ok")
+            return redirect(url_for("admin.holidays", store=store))
+    rows = [dict(r, days=(date.fromisoformat(r["end_date"]) - date.fromisoformat(r["start_date"])).days + 1)
+            for r in conn.execute("SELECT * FROM holidays WHERE store=? ORDER BY start_date DESC", (store,))]
+    return render_template("holidays.html", store=row, rows=rows, form=form, error=error,
+                           today=clock.today().isoformat()), 400 if error else 200
+
+
+def holiday_problem(conn, store, form):
+    """(problem or None, start, end)"""
+    try:
+        start = date.fromisoformat(form["from"])
+        end = date.fromisoformat(form["to"] or form["from"])
+    except ValueError:
+        return "Pick the first day of the holiday.", None, None
+    if not form["name"] or len(form["name"]) > 60:
+        return "Give the holiday a short name, e.g. Diwali vacation.", None, None
+    if not in_range(start) or not in_range(end):
+        return "That date is out of range.", None, None
+    if end < start:
+        return "The last day can't be before the first day.", None, None
+    if (end - start).days + 1 > MAX_HOLIDAY_DAYS:
+        return f"A holiday can be up to {MAX_HOLIDAY_DAYS} days long. Check the year.", None, None
+    clash = conn.execute("SELECT name FROM holidays WHERE store=? AND start_date<=? AND end_date>=?",
+                         (store, end.isoformat(), start.isoformat())).fetchone()
+    if clash:
+        return f"Those dates overlap with {clash['name']}. Remove that one first, or change the dates.", None, None
+    return None, start, end
+
+
+def paid_note(conn, store, start, end):
+    """Paid months are frozen: say so when a holiday change touches one."""
+    paid = [r["month"] for r in conn.execute(
+        "SELECT month FROM payroll_months WHERE store=? AND month BETWEEN ? AND ? ORDER BY month",
+        (store, start.isoformat()[:7], end.isoformat()[:7]))]
+    if not paid:
+        return ""
+    names = ", ".join(date.fromisoformat(m + "-01").strftime("%B %Y") for m in paid)
+    return f" Pay for {names} is already marked paid, so it hasn't changed."
+
+
+@bp.post("/holidays/<int:hid>/remove")
+@auth.require_role("owner")
+def remove_holiday(hid):
+    conn = db.get_db()
+    r = conn.execute("SELECT * FROM holidays WHERE id=?", (hid,)).fetchone()
+    if r is None:
+        abort(404)
+    conn.execute("DELETE FROM holidays WHERE id=?", (hid,))
+    db.audit(conn, g.user["id"], "holiday.remove", r["store"],
+             {"name": r["name"], "from": r["start_date"], "to": r["end_date"]}, ip())
+    conn.commit()
+    flash(f"Removed {r['name']}." + paid_note(conn, r["store"], date.fromisoformat(r["start_date"]),
+                                             date.fromisoformat(r["end_date"])), "ok")
+    return redirect(url_for("admin.holidays", store=r["store"]))
 
 
 MAX_SHIFTS = 6

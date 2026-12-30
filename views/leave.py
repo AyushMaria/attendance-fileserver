@@ -138,7 +138,7 @@ def my_leave():
     wo = data.wo_history(user_id)
     for r in rows:
         lv = leave_from_row(r)
-        n = len(working_days(lv.start, lv.end, wo))
+        n = len(working_days(lv.start, lv.end, wo, data.holidays))
         requests_.append((r, 0.5 * n if lv.half else n))
     return render_template("leave.html", error=error, form=form, requests=requests_,
                            credits=credits, today=now.date(), max_comment=MAX_COMMENT,

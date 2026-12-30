@@ -18,6 +18,8 @@
 {{ team_tabs(split, team, 'main.day', store=store.store, day=day.isoformat()) }}
 {% if day > today %}
   <div class="card">This day hasn't happened yet.</div>
+{% elif holiday %}
+  <div class="card">{{ badge('H') }} Holiday: <b>{{ holiday }}</b></div>
 {% elif not store_open %}
   <div class="card">{{ badge('NODATA') }} Nobody at the store punched on this day. That usually means a holiday, or the device or PC being offline.</div>
 {% endif %}

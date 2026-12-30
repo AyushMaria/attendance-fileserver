@@ -12,7 +12,8 @@ Two layers:
 
 Codes: P present, LT late, WO weekly off, L approved leave, CO leave covered
 by a comp-off, A* absent with leave pending, A absent, NOT_IN_YET (today,
-before closing), NODATA (nobody at the store punched), None (future).
+before closing), NODATA (nobody at the store punched), H holiday (set by the
+Owner for the whole store, future ones too), None (future).
 """
 
 from dataclasses import dataclass, field
@@ -27,7 +28,7 @@ DOUBLE_TAP = timedelta(minutes=5)     # punches this close together count as one
 CODE_LABELS = {
     "P": "Present", "LT": "Late", "WO": "Weekly off", "L": "Leave",
     "CO": "Comp-off", "A*": "Leave pending", "A": "Absent",
-    "NOT_IN_YET": "Not in yet", "NODATA": "No punches",
+    "NOT_IN_YET": "Not in yet", "NODATA": "No punches", "H": "Holiday",
     "HD": "Half day", "HL": "Half-day leave", "HLA": "Half-day leave, absent the other half",
 }
 HALVES = {"first": "first half", "second": "second half"}
@@ -415,8 +416,15 @@ def earned_credits(spans, wo_history, cfg, cancels=(), grants=()):
     return earned
 
 
-def working_days(start, end, wo_history):
-    return [d for d in daterange(start, end) if d.weekday() not in wo_history.days_on(d)]
+def working_days(start, end, wo_history, holidays=()):
+    return [d for d in daterange(start, end) if d.weekday() not in wo_history.days_on(d) and d not in holidays]
+
+
+def load_holidays(conn, store):
+    """{day: name} for every holiday set for a store."""
+    return {d: r["name"] for r in conn.execute(
+                "SELECT * FROM holidays WHERE store=? ORDER BY start_date, id", (store,))
+            for d in daterange(date.fromisoformat(r["start_date"]), date.fromisoformat(r["end_date"]))}
 
 
 # ----------------------------------------------------------------- loading
@@ -436,6 +444,7 @@ class StoreData:
         self.store = store
         self.rules = StoreRules.from_row(row, load_shifts(conn, store))
         self.cfg = CompConfig.load(conn)
+        self.holidays = load_holidays(conn, store)
         keys = row.keys()
         self.uses_weekly_offs = bool(row["uses_weekly_offs"]) if "uses_weekly_offs" in keys else True
         self.uses_comp_offs = bool(row["uses_comp_offs"]) if "uses_comp_offs" in keys else True
@@ -587,7 +596,7 @@ class StoreData:
             if lv.status != "approved":
                 continue
             for d in daterange(max(lv.start, lower), lv.end):
-                if d.weekday() in wo.days_on(d):
+                if d.weekday() in wo.days_on(d) or d in self.holidays:
                     continue
                 if lv.half:
                     need[d] = 0.5                     # half a day: half a credit
@@ -617,12 +626,14 @@ class StoreData:
 
     def _base(self, uid, day):
         """(code, leave) for a past or current day, before any allowance:
-        P, L, A, A*, WO, NODATA or None (today, still going)."""
+        P, L, A, A*, WO, H, NODATA or None (today, still going)."""
         ov = self.overrides.get((uid, day))
         if ov is not None:
             return ("P" if ov["code"] == "LT" else ov["code"]), None
         punches = self.spans.get(uid, {}).get(day) or self.punches.get((uid, day))
         wo = self.wo_history(uid)
+        if not punches and day in self.holidays:
+            return "H", None                  # never an absence, never one of the leaves
         if not punches and not self.store_open_on(day):
             return "NODATA", None
         leaves = self.leaves_for(uid)
@@ -719,6 +730,9 @@ class StoreData:
         punches = self.punches.get((uid, day), [])
         wo = self.wo_history(uid)
         on_wo = day.weekday() in wo.days_on(day)
+        holiday = self.holidays.get(day)
+        if holiday and not punches and (uid, day) not in self.overrides:
+            return Cell(day, "H", holiday, weekly_off=on_wo)
         if day > self.today:
             return Cell(day, None, weekly_off=on_wo, leave=active_leave(day, self.leaves_for(uid)))
         credits, matches = self.comp(uid)
@@ -733,10 +747,12 @@ class StoreData:
             c.comp_note = f"covered by weekly off worked {fmt_day(matches[day])}"
         if punches:
             late, c.shift = self.rules.is_late(punches[0])
-            if code == "P" and late:
+            if holiday:
+                c.note = f"came in on a holiday ({holiday})"
+            elif code == "P" and late:
                 c.code = "LT"
         lv = c.leave
-        if lv is not None and lv.half and lv.status == "approved" and not on_wo and c.code in ("P", "LT", "L", "CO"):
+        if lv is not None and lv.half and lv.status == "approved" and not on_wo and not holiday and c.code in ("P", "LT", "L", "CO"):
             # Half-day leave: the other half is worked, or absent.
             c.code = "HL" if punches else "HLA"
             c.note = HALVES.get(lv.half, "half day") + " off" + (f": {lv.staff_comment}" if lv.staff_comment else "")
@@ -747,7 +763,7 @@ class StoreData:
                 c.comp_note = ""
             if not punches and day == self.today and self.now.time() < self.rules.day_end:
                 c.code = "NOT_IN_YET"
-        elif punches and c.code in ("P", "LT") and not on_wo and c.day_over and self.half_day_on(day) \
+        elif punches and c.code in ("P", "LT") and not on_wo and not holiday and c.day_over and self.half_day_on(day) \
                 and not (lv is not None and lv.status == "approved"):
             hours = self.worked_hours(punches)
             if hours is not None and hours < self.half_hours:
@@ -824,7 +840,7 @@ class StoreData:
         credit_day)] that comp-offs would cover if it were approved)."""
         uid = str(user_id)
         wo = self.wo_history(uid)
-        days = working_days(start, end, wo)
+        days = working_days(start, end, wo, self.holidays)
         probe = Leave(start, end, "approved", id=-1, user_id=uid, half=half)
         existing = [l for l in self.leaves_for(uid)
                     if not (l.status == "approved" and l.start == start and l.end == end)]

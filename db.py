@@ -106,6 +106,16 @@ CREATE TABLE IF NOT EXISTS user_stores (
     PRIMARY KEY (user_id, store)
 );
 
+CREATE TABLE IF NOT EXISTS holidays (
+    id         INTEGER PRIMARY KEY,
+    store      TEXT NOT NULL REFERENCES stores(store),
+    name       TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date   TEXT NOT NULL,
+    set_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    set_at     TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS weekly_offs (
     id             INTEGER PRIMARY KEY,
     store          TEXT NOT NULL,

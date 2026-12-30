@@ -48,6 +48,7 @@ def home():
                           "totals": summarize([c for _, c in part]), "late": of_team("LT"),
                           "not_in": of_team("NOT_IN_YET"), "absent": of_team("A", "A*")})
         cards.append({"row": row, "totals": summarize(cells), "people": len(cells), "stale": stale, "teams": split,
+                      "holiday": data.holidays.get(now.date()),
                       "late": who("LT"), "not_in": who("NOT_IN_YET"), "absent": who("A", "A*")})
     own_month = None
     if g.user["role"] == "manager" and g.user["emp_user_id"] is not None:
@@ -188,6 +189,8 @@ def month(store, month):
     return render_template(
         "month.html", store=row, first=first, days=days, rows=rows, headcount=headcount,
         groups=groups, split=split, team=team,
+        holidays=conn.execute("SELECT * FROM holidays WHERE store=? AND start_date<=? AND end_date>=? "
+                              "ORDER BY start_date", (store, last.isoformat(), first.isoformat())).fetchall(),
         prev=shift_month(first, -1).strftime("%Y-%m"), next=shift_month(first, 1).strftime("%Y-%m"),
         this_month=now.strftime("%Y-%m"), today=now.date(), show_all=show_all, who=who,
         uses_wo=data.uses_weekly_offs, uses_co=data.uses_comp_offs,
@@ -215,7 +218,7 @@ def day(store, day):
         elif p["on_device"] or c.code in ("L", "CO", "A*", "HLA"):
             absent.append((p, c))
     present.sort(key=lambda pc: pc[1].punches[0])
-    order = {"NOT_IN_YET": 0, "A": 1, "A*": 2, "HLA": 3, "L": 3, "CO": 4, "WO": 5, "NODATA": 6, None: 7}
+    order = {"NOT_IN_YET": 0, "A": 1, "A*": 2, "HLA": 3, "L": 3, "CO": 4, "WO": 5, "H": 5, "NODATA": 6, None: 7}
     absent.sort(key=lambda pc: (order.get(pc[1].code, 9), natural_key(pc[0]["user_id"])))
     counts = summarize([c for _, c in present] + [c for _, c in absent])
     counts["on_wo"] = sum(1 for _, c in present if c.weekly_off)
@@ -235,7 +238,8 @@ def day(store, day):
         can_act=can_act, uses_wo=data.uses_weekly_offs, uses_half=data.half_hours is not None,
         prev=(d - timedelta(days=1)).isoformat(),
         next=(d + timedelta(days=1)).isoformat(), today=now.date(), rules=data.rules,
-        is_today=(d == now.date()), store_open=data.store_open_on(d))
+        is_today=(d == now.date()), store_open=data.store_open_on(d),
+        holiday=data.holidays.get(d))
 
 
 def team_choice(store, people):

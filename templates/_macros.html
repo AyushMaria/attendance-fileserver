@@ -17,7 +17,7 @@
   {% if show_co %}<span>{{ badge('CO') }}leave covered by comp-off</span>{% endif %}
   <span>{{ badge('A*') }}absent, leave pending</span><span>{{ badge('A') }}absent</span>
   {% if show_half %}<span>{{ badge('HD') }}half day (too few hours)</span><span>{{ badge('HL') }}half-day leave, worked the other half</span><span>{{ badge('HLA') }}half-day leave, absent the other half</span>{% endif %}
-  <span>{{ badge('NOT_IN_YET') }}not in yet</span><span>{{ badge('NODATA') }}no punches at the store</span>
+  <span>{{ badge('NOT_IN_YET') }}not in yet</span><span>{{ badge('NODATA') }}no punches at the store</span><span>{{ badge('H') }}holiday</span>
   {% if show_plus and show_co %}<span>{{ badge('P', true) }}worked a weekly off, earned a comp-off</span>{% endif %}
   <span><span class="code k-P">P<sup style="color:#1f3a5f">✎</sup></span> corrected by hand</span>
   <span><span class="code k-P pfwrap">P<sub class="pf pf-single">!</sub></span> checked in, no check-out</span>
