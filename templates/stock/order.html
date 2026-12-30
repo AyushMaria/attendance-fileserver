@@ -118,12 +118,20 @@ const shortDay=s=>{if(!s)return '';const d=new Date(s+'T00:00:00');return d.toLo
 // Whole stored history, so a sale just outside the 90 days still shows.
 function hist(c){
   const b=O.basis||{};
-  if(!b.has_sales||c.total_here===undefined)return '';
-  const since=b.history_from?` since ${new Date(b.history_from+'T00:00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'})}`:'';
-  const here=c.last_here?`Last sold here ${shortDay(c.last_here)}`:'Never sold here';
-  const counts=`${n(c.total_here)} sold here${since}`;
-  const steady=c.months12?` · sold in ${c.months12} of the last 12 months`:'';
-  return `${here} · ${counts}${steady}`;
+  if(!b.has_sales||c.total_here===undefined)return [];
+  const from=b.history_from?new Date(b.history_from+'T00:00:00').toLocaleDateString('en-IN',{month:'short',year:'numeric'}):'';
+  if(!c.last_here)return [`Never sold here${from?` (sales history from ${from})`:''}`];
+  const line=`${n(c.total_here)} piece${c.total_here==1?'':'s'} sold${from?` since ${from}`:''}, ${c.total_here==1?'':'the last '}on ${shortDay(c.last_here)}${ago(c.last_here,b.sales_through)}`;
+  return c.months12?[line,`Had a sale in ${n(c.months12)} of the last 12 months`]:[line];
+}
+// " (4 months ago)", counted to the last day of sales the order was checked against.
+function ago(from,to){
+  const a=new Date(from+'T00:00:00'),b=to?new Date(to+'T00:00:00'):new Date();
+  const days=Math.round((b-a)/864e5);
+  if(!(days>=0))return '';
+  if(days<14)return days===0?'':` (${days} day${days===1?'':'s'} ago)`;
+  if(days<60)return ` (${Math.round(days/7)} weeks ago)`;
+  return ` (${Math.round(days/30.44)} months ago)`;
 }
 
 function drawCompare(){
@@ -195,7 +203,7 @@ function line(c){
     <div class="ow"><div><b>${esc(c.sku)}</b> <span class="tag">${who}</span>${c.history==='new'?' <span class="hist">New</span>':c.history==='restock'?' <span class="hist">Restock</span>':''}</div>
       <div class="muted small">${esc(c.brand_name)} · ${inr(c.mrp)} MRP${c.dg?' · '+esc(c.dg):''}</div>
       ${tagChip(c)}
-      ${hist(c)?`<div class="small ohist">${esc(hist(c))}</div>`:''}</div>
+      ${hist(c).map(x=>`<div class="small ohist">${esc(x)}</div>`).join('')}</div>
     <span class="r num">${n(c.s90)}</span>${shelfCell(c)}
     <span class="r num${c.site?'':' none'}">${c.site?n(c.site):'None'}</span>
     <span class="r num">${c.transit?n(c.transit):'0'}</span>
