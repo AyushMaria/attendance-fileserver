@@ -500,3 +500,33 @@ def test_titan_automatics_are_a_brand_of_their_own(world, as_user, conn, now):  
     assert [(b["brand"], b["manager"]) for b in owner.get("/stock/api/picks").get_json()["orders"][0]["brands"]] \
         == [("TITAN AUTOMATIC", 2), ("TITAN", 1)]
     assert {c["sku"]: c["brand_name"] for c in o["compare"]}["NU90110NL02"] == "TITAN AUTOMATIC"
+
+
+def test_owner_recalls_an_order_they_sent_back(world, as_user, conn):  # noqa: F811
+    owner, mgr = as_user(world["owner"]), as_user(world["mall_mgr"])
+    raw = proposal([("NU1805NM01", "TI", 1, 9045, 1)])
+    oid = post_proposal(mgr, raw).get_json()["id"]
+    url = f"/stock/api/orders/{oid}"
+    assert owner.post(url, json={"action": "recall"}).status_code == 409             # not sent back
+    assert owner.post(url, json={"action": "return", "note": "Fewer Titans"}).status_code == 200
+    assert owner.get(url).get_json()["order"]["can_recall"] and not mgr.get(url).get_json()["order"]["can_recall"]
+    assert mgr.post(url, json={"action": "recall"}).status_code == 403
+    assert as_user(world["omkar"]).post(url, json={"action": "recall"}).status_code == 403
+
+    assert owner.post(url, json={"action": "recall"}).status_code == 200
+    o = owner.get(url).get_json()["order"]
+    assert o["status"] == "pending" and o["can_decide"] and not o["can_recall"] and o["decision"] is None
+    assert [e["what"] for e in o["events"]][-2:] == ["Sent back to the manager", "Recalled, waiting for approval again"]
+    assert o["events"][-2]["note"] == "Fewer Titans"
+
+    # the manager already uploaded it again: say so, and recall only when told to
+    owner.post(url, json={"action": "return", "note": "Again"})
+    new = post_proposal(mgr, raw).get_json()["id"]
+    assert owner.get(url).get_json()["order"]["newer"]["id"] == new
+    r = owner.post(url, json={"action": "recall"})
+    assert r.status_code == 409 and r.get_json()["newer"]["id"] == new
+    owner.post(f"/stock/api/orders/{new}", json={"action": "cancel"})
+    assert owner.get(url).get_json()["order"]["newer"] is None                       # cancelled ones don't count
+    new = post_proposal(mgr, raw).get_json()["id"]
+    assert owner.post(url, json={"action": "recall", "anyway": True}).status_code == 200
+    assert owner.post(url, json={"action": "approve", "mode": "manager"}).status_code == 200

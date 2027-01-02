@@ -6,6 +6,7 @@ The flow:
      Status: pending.
   2. An owner approves the manager's version, the app's, or a line-by-line mix, or sends it back
      with a note (returned).                                    Status: approved / returned.
+     An owner can recall an order they sent back, which makes it pending again.
   3. The manager downloads the approved file, emails it to Titan's CFA and marks it sent.
                                                                 Status: in_transit.
   4. Each new closing stock report is compared with the previous one. Pieces that appeared
@@ -494,6 +495,8 @@ def detail(user, conn, oid):
         **_summary(o, cfg), "compare": compare, "basis": d.get("basis"), "events": d.get("events"),
         "final": d.get("final"), "brands": by_brand(o, is_auto), "tracking": tracking, "filename": d.get("filename"),
         "can_decide": m["is_owner"] and o["status"] == "pending",
+        "can_recall": m["is_owner"] and o["status"] == "returned",
+        "newer": _newer_upload(conn, o) if o["status"] == "returned" else None,
         "can_send": is_mgr and o["status"] == "approved",
         "can_receive": is_mgr and o["status"] == "in_transit",
         "can_cancel": (m["is_owner"] or (is_mgr and o["created_by"] == user["id"])) and o["status"] in ("pending", "returned", "approved"),
@@ -511,6 +514,17 @@ def _final_totals(o):
     return {"lines": len(fin), "pcs": sum(fin.values()),
             "cost": round(sum(q * lines[i]["cost"] for i, q in fin.items() if i in lines), 2),
             "mrp": round(sum(q * lines[i]["mrp"] for i, q in fin.items() if i in lines), 2)}
+
+
+def _newer_upload(conn, o):
+    """The latest order uploaded after this one from the same Titan quotation, or None."""
+    nos = set(o["doc"].get("quote_nos") or [])
+    for r in conn.execute("SELECT id FROM stock_orders WHERE store=? AND id>? AND status!='cancelled' ORDER BY id DESC",
+                          (o["store"], o["id"])).fetchall():
+        x = _load(conn, r["id"])
+        if nos & set(x["doc"].get("quote_nos") or []):
+            return {"id": x["id"], "status": x["status"], "by": x["doc"].get("by_name"), "at": x["created_at"]}
+    return None
 
 
 def act(user, conn, oid, body):
@@ -565,6 +579,19 @@ def act(user, conn, oid, body):
             d["final_totals"] = _final_totals(o)
             label = {"manager": "the manager's version", "app": "the app's version", "custom": "a mix, line by line"}[mode]
             _event(o, user, f"Approved {label}", note=note, pcs=d["final_totals"]["pcs"], cost=d["final_totals"]["cost"])
+    elif action == "recall":
+        if not is_owner:
+            return {"error": "Only an owner can recall an order."}, 403
+        if o["status"] != "returned":
+            return {"error": "Only an order that was sent back can be recalled."}, 409
+        newer = _newer_upload(conn, o)
+        if newer and not body.get("anyway"):
+            return {"error": "The manager has already uploaded this proposal again. Open the new order instead.",
+                    "newer": newer}, 409
+        o["status"] = "pending"
+        d.pop("decision", None)          # the note stays in the order's history
+        d["checks"] = None               # check it against today's reports when it's next opened
+        _event(o, user, "Recalled, waiting for approval again")
     elif action == "sent":
         if not is_mgr:
             return {"error": "Only the store's manager or an owner can do this."}, 403

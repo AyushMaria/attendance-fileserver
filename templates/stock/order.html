@@ -48,7 +48,14 @@ function draw(){
   if(!bas.has_alignment)warn.push('No alignment report loaded, so display gaps are not considered.');
   let note='';
   if(O.decision&&O.decision.note)note=`<div class="card"><b>${O.status==='returned'?'Sent back':'Note'} from ${esc(O.decision.by)}:</b> ${esc(O.decision.note)}${O.status==='returned'?'<p class="note" style="margin:6px 0 0">Make the changes in the proposal and upload it again as a new order.</p>':''}</div>`;
+  if(O.can_recall){
+    const w=O.newer;
+    note+=`<div class="card">${w?`<b>${esc(w.by)} uploaded this proposal again ${when(w.at)}.</b> <a href="{{ url_for('stock.orders_page') }}/${w.id}">Open the new order</a>`:'<b>Sent back by mistake, or changed your mind?</b>'}
+      <p class="note" style="margin:6px 0 10px">${w?'Recalling this one too could order the same watches twice.':'Recalling puts this order back in "Waiting for approval", so you can approve it or change it yourself.'}</p>
+      <button type="button" class="${w?'link':'primary'}" id="recall">${w?'Recall this one anyway':'Recall this order'}</button></div>`;
+  }
   $('#notice').innerHTML=note+(warn.length&&O.status==='pending'?`<div class="card warn-card">${warn.map(w=>`<p style="margin:0">${w}</p>`).join('')}</div>`:'');
+  if($('#recall'))$('#recall').onclick=e=>{if(!O.newer||confirm('The same proposal has been uploaded again. Recall this older one anyway?'))act({action:'recall',anyway:!!O.newer},e.target);};
   $('#main').innerHTML='';
   if(O.status==='pending'||O.status==='returned'||O.status==='cancelled')drawCompare();
   else drawTracking();
