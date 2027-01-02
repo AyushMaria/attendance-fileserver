@@ -237,3 +237,10 @@
 .stk .obrand{padding:7px 16px;font-size:12px;font-weight:600;color:var(--muted);background:#f6f7f9;border-top:1px solid var(--line)}
 .stk .pordered{color:var(--navy,#1f3a5f);font-size:16px}
 .stk #tPicks tr:last-child td{border-top:1px solid var(--line)}
+.stk .sat{margin:6px 0 2px;padding:6px 9px;border-left:3px solid var(--bar);background:#eef3f9;border-radius:4px;font-size:12.5px;line-height:1.4}
+.stk .sat b{display:block;font-size:13px}
+.stk .sat span{color:var(--muted)}
+.stk .sat.long{border-color:var(--bad);background:#fdf1f0}
+.stk .sat.long b{color:var(--bad)}
+.stk .sat.unknown{border-color:var(--line);background:#f6f7f9}
+.stk .sat.unknown b{font-weight:500;color:var(--muted)}

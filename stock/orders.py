@@ -419,6 +419,7 @@ def compare(lines, picks, facts, ctx):
             "months12": f["months12"], "s365": f["s365"], "family": f["family"], "fam365": f["fam365"],
             "brand_share": f["brand_share"],
             "last_here": f["last_here"], "last_other": f["last_other"], "age_at_sale": f["age_at_sale"],
+            "shelf_age": f["shelf_age"],
             "shelf_kind": f["shelf_kind"], "shelf_days": f["shelf_days"], "shelf_days_in": f["shelf_days_in"],
             "reasons": (picks.get(ln["i"]) or {}).get("reasons", []),
             "flags": flags(ln, f, ctx) if m else [],

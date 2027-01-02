@@ -304,8 +304,9 @@ def create(user, conn, store_id, filename, data):
 # 9: Slow and Very Slow ratings no longer flagged, only No Consumption and end of life;
 # 10: months sold in the last 12, and new designs ranked by their family and brand here;
 # 11: display groups counted in pieces, as Titan does, after its report renamed the count column;
-# 12: which orders an "already on order" watch is in; 13: and what has been received).
-CHECKS = 13
+# 12: which orders an "already on order" watch is in; 13: and what has been received;
+# 14: how long each watch sat, from our own closing stock and sales files).
+CHECKS = 14
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):
@@ -315,14 +316,16 @@ def _evaluate(conn, store_id, lines, cfg, budget):
     total, newer = on_order(conn, store_id, since=alignment.get("date"))
     reports = svc.read_all(conn)
     history.ensure(conn, svc, store_id)
-    spd, covered = history.speed(history.snapshots(conn, store_id),
-                                 (((reports.get(store_id) or {}).get("sales") or {}).get("rows")) or [])
+    snaps, sales = history.snapshots(conn, store_id), (((reports.get(store_id) or {}).get("sales") or {}).get("rows")) or []
+    spd, covered = history.speed(snaps, sales)
     ctx = O.context(store_id, reports, alignment, total, cfg, newer,
                     shelf_log=(shelf.ensure(conn, svc) or {}).get(store_id), speed=spd)
     picks, facts, _ = O.shortlist(lines, ctx, budget)
     rows = O.compare(lines, picks, facts, ctx)
     refs = order_refs(conn, store_id)
+    sat = history.sitting(snaps, sales, [r["sku"] for r in rows])
     for r in rows:
+        r["sat"] = history.sitting_note(sat.get(r["sku"]), r["last_here"])
         r["on_orders"] = next((refs[k] for k in keys(r["sku"]) if k in refs), [])
     sales_dates = sorted(r.get("date") or "" for r in (((reports.get(store_id) or {}).get("sales") or {}).get("rows") or []))
     basis = {"alignment_date": alignment.get("date"), "sales_through": sales_dates[-1] if sales_dates else None,

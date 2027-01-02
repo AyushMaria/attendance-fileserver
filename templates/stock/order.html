@@ -100,7 +100,7 @@ function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
   const rest=all.filter(x=>!shown.includes(x.replace(/^(⚠ |App: )/,'')));
-  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.tag?`Titan status here: ${c.tag}`:'',c.age_at_sale!=null?`On the shelf ${n(c.age_at_sale)} days when it last sold here`:'',c.shelf_kind==='est'?'Avg days on shelf is an estimate until the stock history has 30 days of it on the shelf':'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
+  const extra=[c.rank?`Titan rank ${c.rank.toLowerCase()}`:'',c.tag?`Titan status here: ${c.tag}`:'',c.shelf_age?`Titan's report: ${n(c.shelf_age)} days on the shelf`:'',c.age_at_sale!=null?`Titan's report: on the shelf ${n(c.age_at_sale)} days when it last sold here`:'',c.qty_differs?`Manager ${n(c.manager)}, app ${n(c.app)}`:''].filter(Boolean);
   const items=rest.concat(extra);
   return items.length?`<details class="lmore"><summary>More</summary>${items.map(x=>`<div>${say(x,c)}</div>`).join('')}</details>`:'';
 }
@@ -112,6 +112,11 @@ function tagChip(c){
   const short=x=>x.replace(/ Stock Positive$/i,'').replace(/ Seller$/i,'');
   if(t&&!/^no stock$/i.test(t))return `<div class="tchip ${cls(t)}">Titan: ${esc(short(t))} here</div>`;
   return '';
+}
+// How long it sat here, from our own closing stock and CRO-wise sales files.
+function satFor(c){
+  const s=c.sat; if(!s)return '';
+  return `<div class="sat ${esc(s.tone)}"><b>${esc(s.head)}</b><span>${esc(s.text)}</span></div>`;
 }
 function shelfCell(c){
   const k=c.shelf_kind;
@@ -245,7 +250,7 @@ function line(c){
     <span class="r num">${c.transit?n(c.transit):'0'}</span>
     <span class="r num">${buf}</span>
     <span class="r num${disp!=null&&disp>=100?' full':''}">${disp!=null?disp+'%':''}</span>
-    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${say(why(c),c)}</span>${gotIt(c)}${more(c)}</div>
+    <div class="ov"><span class="verdict ${v[1]}">${v[0]}</span><span class="small">${say(why(c),c)}</span>${satFor(c)}${gotIt(c)}${more(c)}</div>
     <span class="r">${qty}</span></div>`;
 }
 
