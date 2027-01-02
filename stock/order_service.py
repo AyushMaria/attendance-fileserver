@@ -120,15 +120,18 @@ def _remaining(o):
 
 
 def on_order(conn, store_id, since=None):
-    """{sku key: pieces} still coming on approved and sent orders, and the part sent after `since`."""
+    """{sku key: pieces} still coming on approved and sent orders, and the part sent after `since`.
+    Pieces the stock history shows have come in are left out, confirmed or not (see seen())."""
     total, newer = {}, {}
+    looks = seen(conn, store_id)
     for o in _open_orders(conn, store_id):
         d = o["doc"]
         sent = ((d.get("sent") or {}).get("at") or d.get("decision", {}).get("at") or o["created_at"])[:10]
         lines = {str(ln["i"]): ln for ln in d["lines"]}
         for i, left in _remaining(o).items():
             ln = lines.get(i)
-            if not ln:
+            left -= looks.get(o["id"], {}).get(i, {}).get("qty", 0)
+            if not ln or left <= 0:
                 continue
             k = keys(ln["sku"])[0]
             total[k] = total.get(k, 0) + left
@@ -203,9 +206,10 @@ RECENT_DAYS = 30
 def order_refs(conn, store_id):
     """{sku key: [order]}: this store's orders holding each design and what has come in, oldest first.
     Orders still open, plus lines fully received in the last RECENT_DAYS days. Dated by the proposal,
-    as in the orders list. received_on is known only when the closing stock showed the arrival."""
+    as in the orders list. received_on is known only when the closing stock showed the arrival.
+    seen, seen_on: pieces of `left` that the stock history shows came in but nobody has confirmed."""
     cutoff = (date.fromisoformat(_today()) - timedelta(days=RECENT_DAYS)).isoformat()
-    out = {}
+    out, looks = {}, seen(conn, store_id)
     for o in _open_orders(conn, store_id, (*OPEN, "received", "closed")):
         d = o["doc"]
         lines = {str(ln["i"]): ln for ln in d["lines"]}
@@ -215,11 +219,16 @@ def order_refs(conn, store_id):
         for i, q in (d.get("final") or {}).items():
             if i not in lines or q <= 0:
                 continue
-            r = per.setdefault(keys(lines[i]["sku"])[0], {"ordered": 0, "received": 0, "left": 0, "on": "", "manual": ""})
+            r = per.setdefault(keys(lines[i]["sku"])[0], {"ordered": 0, "received": 0, "left": 0, "on": "", "manual": "",
+                                                          "seen": 0, "seen_on": ""})
             got = min(recv.get(i) or 0, q)
             r["ordered"] += q
             r["received"] += got
             r["left"] += left.get(i, 0)
+            x = looks.get(o["id"], {}).get(i)
+            if x:
+                r["seen"] += x["qty"]
+                r["seen_on"] = max(r["seen_on"], x["on"])
             r["on"] = max([r["on"], *(a[0] for a in arrived.get(i) or [])])
             if got and not arrived.get(i):
                 r["manual"] = manual
@@ -230,7 +239,8 @@ def order_refs(conn, store_id):
             out.setdefault(k, []).append({
                 "id": o["id"], "date": d.get("quote_date") or o["created_at"][:10],
                 "sent": ((d.get("sent") or {}).get("at") or "")[:10] or None, "ordered": r["ordered"],
-                "received": r["received"], "left": r["left"], "received_on": r["on"] or None})
+                "received": r["received"], "left": r["left"], "received_on": r["on"] or None,
+                **({"seen": r["seen"], "seen_on": r["seen_on"]} if r["seen"] else {})})
     return out
 
 
@@ -305,8 +315,9 @@ def create(user, conn, store_id, filename, data):
 # 10: months sold in the last 12, and new designs ranked by their family and brand here;
 # 11: display groups counted in pieces, as Titan does, after its report renamed the count column;
 # 12: which orders an "already on order" watch is in; 13: and what has been received;
-# 14: how long each watch sat, from our own closing stock and sales files).
-CHECKS = 14
+# 14: how long each watch sat, from our own closing stock and sales files;
+# 15: pieces that have arrived but aren't confirmed no longer count as on order).
+CHECKS = 15
 
 
 def _evaluate(conn, store_id, lines, cfg, budget):

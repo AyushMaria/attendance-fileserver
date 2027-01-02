@@ -76,3 +76,24 @@ def test_confirming_marks_only_the_ticked_ones(world, as_user, conn):  # noqa: F
     assert a["received_pcs"] == 1 and [x["sku"] for x in a["seen"]] == ["NU2656WM01"]
     assert S.kv_get(conn, "arrivals")[0]["status"] == "matched"
     assert [(x["sku"], x["qty"]) for x in get(owner, second)["seen"]] == [("NU1805NM01", 1)]        # still only one more
+
+
+def test_pieces_that_look_arrived_are_not_on_order(world, as_user, conn):  # noqa: F811
+    owner, mgr, first, second = missed(world, as_user, conn)
+    total, _ = OS.on_order(conn, "mall")
+    # Everything that showed up is off the list; what was never seen is still coming.
+    assert total == {"1111NM01": 1, "7777NM01": 1}
+    new = post_proposal(mgr, proposal([("NU2656WM01", "TI", 1, 9045, 1), ("NU7777NM01", "TI", 1, 9045, 1)])).get_json()["id"]
+    rows = {c["sku"]: c for c in get(owner, new)["compare"]}
+    c = rows["NU2656WM01"]
+    assert c["on_order"] == 0 and not any("on order" in f for f in c["flags"])
+    ref = c["on_orders"][0]
+    assert (ref["id"], ref["left"], ref["seen"], ref["seen_on"]) == (first, 1, 1, "2026-12-26")
+    w = rows["NU7777NM01"]
+    assert any("Already on order (1)" in f for f in w["flags"]) and "seen" not in w["on_orders"][0]
+
+    # Confirming it turns the same line into "Received", without opening a new order.
+    line = next(x["i"] for x in get(owner, first)["seen"] if x["sku"] == "NU2656WM01")
+    owner.post(f"/stock/api/orders/{first}", json={"action": "receive_seen", "lines": [line]})
+    ref = next(c for c in get(owner, new)["compare"] if c["sku"] == "NU2656WM01")["on_orders"][0]
+    assert ref["left"] == 0 and ref["received_on"] == "2026-12-26" and "seen" not in ref

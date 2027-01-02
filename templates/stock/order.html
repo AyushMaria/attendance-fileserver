@@ -84,18 +84,20 @@ function why(c){
 }
 // Orders holding this watch, by proposal date and linked, with whether the pieces have come in.
 const oref=o=>`<a class="oref" target="_blank" rel="noopener" href="{{ url_for('stock.orders_page') }}/${o.id}">order of ${day(o.date)}</a>`;
+const waiting=o=>o.left-(o.seen||0);      // still to come: not received, and not seen in the closing stock either
 function came(o){
+  if(o.seen)return `<span class="tchip t-med">${waiting(o)>0?`${n(o.seen)} of ${n(o.left)} looks`:'Looks'} like it arrived, in the closing stock of ${day(o.seen_on)}. Not confirmed yet</span>`;
   if(!o.left)return `<span class="tchip t-fast">Received${o.received_on?' '+day(o.received_on):''}</span>`;
   if(o.received)return `<span class="tchip t-slow">${n(o.received)} of ${n(o.ordered)} received, ${n(o.left)} still to come</span>`;
   return `<span class="tchip ${o.sent?'t-wait':'t-none'}">Not received${o.sent?'':': not sent to Titan yet'}</span>`;
 }
 function say(t,c){
-  const L=(c.on_orders||[]).filter(o=>o.left);
+  const L=(c.on_orders||[]).filter(o=>waiting(o)>0);
   if(!/^(⚠ )?Already on order/.test(t)||!L.length)return esc(t);
   return esc(t)+L.map(o=>`<div>${oref(o)}${o.sent?`, sent ${day(o.sent)}`:''}<br>${came(o)}</div>`).join('');
 }
 // Ordered lately and already in: no longer "on order", but worth knowing before ordering again.
-const gotIt=c=>(c.on_orders||[]).filter(o=>!o.left).map(o=>`<div class="small">${n(o.ordered)} pc${o.ordered==1?'':'s'} from ${oref(o)}<br>${came(o)}</div>`).join('');
+const gotIt=c=>(c.on_orders||[]).filter(o=>waiting(o)<=0).map(o=>`<div class="small">${n(o.ordered)} pc${o.ordered==1?'':'s'} from ${oref(o)}<br>${came(o)}${o.seen?' Open that order to confirm it.':''}</div>`).join('');
 function more(c){
   const all=[...c.flags.map(f=>'⚠ '+f),...(c.notes||[]).map(plain),...c.reasons.map(x=>'App: '+x)];
   const shown=why(c);
